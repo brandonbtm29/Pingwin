@@ -202,7 +202,8 @@ swapped while one runs. When the poll ends, Pingwin replies with the winner.
 **Where things go:** polls go to *Polls go to* (like #polls), or each series' own channel when that's blank
 (a General poll then goes where it was started). Pingwin also reads the polls there, like a Horror / Not
 Horror round followed by a movie poll for each side, for event reminders and to suggest which movie a night
-was. *Announcements go to* (like #events) gets franchise queue posts and new watchlist suggestions; blank =
+was. A Discord poll that names a series (like "December 4th FFF") only counts for that series, so it doesn't
+show up in another series' reminder or night card. *Announcements go to* (like #events) gets franchise queue posts and new watchlist suggestions; blank =
 each series' channel. Rate it buttons always go to the series' channel.
 
 **Poll types:** `/pingwin movie poll`'s `poll-type` (and *Poll type* in the dashboard's **Start a poll**) picks

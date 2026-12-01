@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.45.1 (2026-11-30)
+- **One series' poll no longer counts for another.** Pingwin reads Discord's own polls in the polls channel for
+  event reminders and the "Did ... happen?" card, but it took them all as the series' polls: on MMM's night, an
+  FFF poll posted after MMM's became "what MMM is watching" in the reminder, and its movies were offered on MMM's
+  card. Now a Discord poll whose question names a series (its short or full name, like "December 4th FFF") only
+  counts for that series. Polls that name no series still count for all of them, as before.
+
 ## 0.45.0 (2026-11-25)
 - **Swap a movie from the dashboard.** The **Movie watchlists** panel has **Swap a movie** beside a running poll:
   pick the movie to take out and a watchlist movie (or type one) to put in. Voters get the same DM as from Discord.

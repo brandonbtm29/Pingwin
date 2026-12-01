@@ -538,6 +538,49 @@ def test_reading_polls_takes_the_newest_messages():
     asyncio.run(go())
 
 
+# 8b. A Discord poll that names another series is that series' poll: an FFF poll running during MMM's night
+# isn't MMM's vote in its reminder, and isn't offered on MMM's "did it happen?" card.
+def test_a_poll_naming_another_series_is_left_to_it():
+    from pingwin import voicewatch
+
+    t0 = datetime(2026, 11, 30, 12, 0, tzinfo=ET)
+
+    def msg(minutes, q, *answers):
+        poll = NS(question=NS(text=q), answers=[NS(text=a, vote_count=n) for a, n in answers])
+        return NS(poll=poll, created_at=t0 + timedelta(minutes=minutes))
+
+    class Polls:
+        name = "polls"
+
+        def history(self, **kw):
+            async def gen():
+                yield msg(30, "December 4th FFF", ("Terminator", 3), ("Twilight", 1))
+                yield msg(20, "Film Franchise Fridays: which franchise next?", ("Alien", 2), ("Scream", 1))
+                yield msg(10, "Monday movie?", ("Halloween", 3), ("Saw", 1))
+                yield msg(5, "Pizza at MMM or FFF this week?", ("Pizza", 2), ("Tacos", 1))
+
+            return gen()
+
+    async def go():
+        f = fff()
+        f.full_name = "Film Franchise Fridays"
+        cog, _ = make_cog([mmm(), f])
+        ch = Polls()
+        cog.bot.text_channel = lambda cid: ch if cid else None
+        assert [s.name for s in cog.series_named("Pizza at MMM or FFF this week?")] == ["MMM", "FFF"]
+        assert cog.series_for_event("Film Franchise Fridays tonight").name == "FFF"
+        mine = await cog._read_polls(cog.series("MMM"), t0 - timedelta(days=15))
+        assert [p["q"] for p in mine] == ["Pizza at MMM or FFF this week?", "Monday movie?"]
+        st = voicewatch.standings(mine, (t0 - timedelta(days=1)).timestamp())
+        assert st["pick"] == "Halloween"  # not the FFF poll's Terminator, though that poll is newer
+        assert "Terminator" not in [c["title"] for c in voicewatch.poll_picks(mine)]
+        theirs = await cog._read_polls(cog.series("FFF"), t0 - timedelta(days=15))
+        assert [p["q"] for p in theirs][-2:] == ["Film Franchise Fridays: which franchise next?", "December 4th FFF"]
+        assert len(theirs) == 4  # polls that name no series still count for every series
+
+    asyncio.run(go())
+
+
 # 9. queue_announce_hours = 0: no announcement, still logged.
 def test_no_announcements_still_logs_each_part(monkeypatch):
     clock = use_clock(monkeypatch, datetime(2026, 11, 6, 16, 0, tzinfo=ET))

@@ -290,7 +290,7 @@ SECTIONS: list[dict[str, Any]] = [
                 None,
                 "Where Pingwin posts movie polls, like #polls. Blank = each series' own channel. Pingwin also reads "
                 "the polls there (like Horror or Not Horror, then a movie for each) for event reminders and to "
-                "suggest which movie a night was.",
+                "suggest which movie a night was. A poll that names a series (like FFF) only counts for that one.",
                 group="Polls",
             ),
             # ---- who can do what

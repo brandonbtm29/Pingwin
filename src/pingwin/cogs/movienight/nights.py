@@ -291,7 +291,8 @@ class NightsMixin:
 
     async def _read_polls(self, s, after: datetime, before: datetime | None = None) -> list[dict[str, Any]]:
         """The series' polls, oldest first: Pingwin's own, and Discord polls in the movie polls channel (and the
-        series' channel), like older movie polls or a Horror / Not Horror poll."""
+        series' channel), like older movie polls or a Horror / Not Horror poll. A Discord poll whose question names
+        another series and not this one (like "December 4th FFF" when it's MMM's night) is that series' poll."""
         channels = []
         for cid in (getattr(self.cfg, "polls_channel", None), getattr(s, "channel", None)):
             ch = self.bot.text_channel(cid)
@@ -304,9 +305,13 @@ class NightsMixin:
                     if m.poll is None:
                         continue
                     q = m.poll.question
+                    text = str(getattr(q, "text", q) or "")
+                    named = {x.name for x in self.series_named(text)}
+                    if named and s.name not in named:
+                        continue
                     polls.append(
                         {
-                            "q": str(getattr(q, "text", q) or ""),
+                            "q": text,
                             "answers": [(str(a.text or ""), a.vote_count or 0) for a in m.poll.answers],
                             "at": m.created_at.timestamp(),
                         }
@@ -337,16 +342,22 @@ class NightsMixin:
         polls.sort(key=lambda p: p["at"])
         return polls
 
-    def series_for_event(self, name: str):
-        """The series a Discord Event is for, by its short or full name in the event's name."""
-        text = name.casefold()
+    def series_named(self, text: str) -> list:
+        """The series whose short or full name is in `text` as a word (an event's or a poll's name), in order."""
+        text = text.casefold()
+        found = []
         for s in self.all_series:
             if s is GENERAL:  # the General watchlist isn't a movie night
                 continue
             names = [n for n in (getattr(s, "full_name", ""), s.name) if n]
             if any(re.search(r"(?<!\w)" + re.escape(n.casefold()) + r"(?!\w)", text) for n in names):
-                return s
-        return None
+                found.append(s)
+        return found
+
+    def series_for_event(self, name: str):
+        """The series a Discord Event is for, by its short or full name in the event's name."""
+        found = self.series_named(name)
+        return found[0] if found else None
 
     async def reminder_info(self, event_name: str, start: datetime) -> dict[str, Any] | None:
         """For an event reminder about a movie night: where the vote stands (or tonight's franchise part),
