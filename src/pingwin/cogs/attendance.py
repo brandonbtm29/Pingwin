@@ -422,6 +422,7 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
     async def pay(self, guild: discord.Guild, s: dict[str, Any], amounts: dict[str, int]) -> None:
         cfg = self.cfg
         token = self.bot.features.secret("UNBELIEVABOAT_TOKEN")
+        paid_now: dict[str, int] = {}
         for uid, amount in amounts.items():
             rec = s["awards"].setdefault(uid, {"amount": amount, "status": "pending"})
             rec["amount"] = amount
@@ -438,12 +439,37 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                     self._http(), token, guild.id, uid, amount, cfg.balance, f"Pingwin: attended {s['name']}"
                 )
                 rec.update(status="paid", error=None, at=time.time())
+                paid_now[uid] = amount
             except (PayoutError, aiohttp.ClientError, TimeoutError) as e:
                 rec.update(status="failed", error=str(e) or type(e).__name__)
                 log.warning("Couldn't add %s to %s: %s", cfg.currency, uid, rec["error"])
+        if paid_now:
+            await self.post_payouts(s, paid_now)
+
+    async def post_payouts(self, s: dict[str, Any], amounts: dict[str, int], taken_back: bool = False) -> None:
+        """Say in the payout channel (if one is set) whose balance Pingwin just changed. Mentions don't ping."""
+        channel = self.bot.text_channel(getattr(self.cfg, "payout_channel", None))
+        if channel is None or not amounts:
+            return
+        cur = self.cfg.currency or "Frumples"
+        where = "cash" if self.cfg.balance == "cash" else "bank"
+        if taken_back:
+            text = " · ".join(f"<@{uid}> -{a}" for uid, a in amounts.items())
+            title = f"↩️ Took back {cur}: removed from {s['name']}"
+        else:
+            text = " · ".join(f"<@{uid}> +{a}" for uid, a in amounts.items())
+            title = f"💰 Added {cur} for attending {s['name']}"
+        embed = discord.Embed(title=title[:256], description=text[:3900], color=discord.Color.gold())
+        embed.set_footer(
+            text=f"{cur} {'taken from' if taken_back else 'added to'} each {where} balance in UnbelievaBoat."
+        )
+        try:
+            await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException as e:
+            log.warning("Attendance: couldn't post the payouts: %s", e)
 
     async def post_recap(self, s: dict[str, Any]) -> None:
-        channel = self.bot.text_channel(self.cfg.channel)
+        channel = self.bot.text_channel(getattr(self.cfg, "recap_channel", None) or self.cfg.channel)
         if channel is None:
             return
         cur = self.cfg.currency or "Frumples"
@@ -519,6 +545,7 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                         )
                         a["status"] = "taken back"
                         msg = f"Removed and took back {a['amount']} {cur}."
+                        await self.post_payouts(s, {uid: int(a["amount"])}, taken_back=True)
                     except (PayoutError, aiohttp.ClientError, TimeoutError) as e:
                         msg = f"Removed, but couldn't take the {cur} back: {e}"
                 else:

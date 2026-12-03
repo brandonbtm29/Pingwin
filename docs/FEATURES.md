@@ -134,6 +134,11 @@ stay where everyone already checks them.
   `/pingwin attendance code`.
 - **When it ends** (the host ends it, its end time passes, or everyone has left the voice channel for 15
   minutes), Pingwin adds the reward in UnbelievaBoat (plus an optional host bonus) and posts a recap.
+- **Where things go**: check-in buttons go in *Post check-in buttons in* (everyone attending needs to see it).
+  Recaps (who came, what they got, payouts that failed) go in *Post recaps in*, such as your mod log, or the
+  check-in channel if that's empty. *Post payouts in* gets one message each time Pingwin adds Frumples or takes
+  them back, like UnbelievaBoat's own add-money replies; leave it empty for none. Payouts through the
+  UnbelievaBoat API don't show up in Discord on their own.
 - **Different rewards per event**: *Frumples by event* lists keywords and an amount, like the event reminders'
   roles. An event uses the first row whose keywords are in its name (whole words, any case); the description only
   counts when no row matches the name. A row with 0 means Pingwin doesn't take attendance at those events (no

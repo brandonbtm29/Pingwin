@@ -258,3 +258,94 @@ def test_each_event_pays_its_own_reward(tmp_path, monkeypatch):
         assert {u: a["amount"] for u, a in s["awards"].items()} == {"7": 30, "8": 25}  # the host gets the bonus too
 
     asyncio.run(go())
+
+
+def test_recaps_and_payouts_go_to_their_own_channels(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import discord
+
+    from pingwin import store
+
+    monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
+    sent: dict[int, list] = {1: [], 2: [], 3: []}
+
+    class Room(discord.TextChannel):  # passes isinstance checks without a real Discord connection
+        def __init__(self, cid):
+            self.cid = cid
+
+        async def send(self, content=None, **kw):
+            sent[self.cid].append(kw.get("embed") or content)
+
+    rooms = {cid: Room(cid) for cid in sent}
+    paid: list[tuple[str, int]] = []
+
+    async def fake_pay(http, token, guild_id, uid, amount, balance, reason):
+        if uid == "9":
+            raise att.PayoutError("user not found")
+        paid.append((uid, amount))
+
+    monkeypatch.setattr(att, "add_to_unbelievaboat", fake_pay)
+
+    def make_cog(**channels):
+        cfg = parse_config(
+            {"attendance": {"enabled": True, "amount": 10, "host_bonus": 5, **channels}}, require_token=False
+        )
+        guild = SimpleNamespace(id=99)
+        bot = SimpleNamespace(
+            features=SimpleNamespace(attendance=cfg.features.attendance, secret=lambda name: "token"),
+            home_guild=guild,
+            text_channel=lambda cid: rooms.get(cid) if cid else None,
+        )
+        cog = att.Attendance.__new__(att.Attendance)
+        cog.bot, cog.http = bot, SimpleNamespace(closed=False)  # the fake payout never uses it
+        return cog, guild
+
+    s = {"name": "MMM: Brazil", "creator_id": "7", "awards": {}}
+    cog, guild = make_cog(channel=1, recap_channel=2, payout_channel=3)
+
+    async def go():
+        await cog.pay(guild, s, {"7": 15, "8": 10, "9": 10})
+        s["attendees"] = ["7", "8", "9"]
+        await cog.post_recap(s)
+        assert paid == [("7", 15), ("8", 10)]
+        assert sent[1] == []  # check-in channel: nothing
+        (recap,) = sent[2]
+        assert "3 came" in recap.title and "Couldn't add Frumples for 1" in recap.footer.text
+        (payout,) = sent[3]  # one message per payout run; the failed one isn't in it
+        assert payout.description == "<@7> +15 · <@8> +10" and "MMM: Brazil" in payout.title
+        assert "cash balance" in payout.footer.text
+
+        await cog.pay(guild, s, {"7": 15, "8": 10})  # already paid: no money, no second message
+        assert len(paid) == 2 and len(sent[3]) == 1
+
+        # Taking someone off after the event takes their Frumples back, and says so.
+        s.update(
+            finalized=True,
+            started_at=0.0,
+            ended_at=3600.0,
+            seconds={},
+            open={},
+            checked_in=[],
+            added=["7", "8"],
+            removed=[],
+        )
+        store.save(att.STATE, {"sessions": {"k": s}})
+        assert await cog.change("k", "8", "remove") == "Removed and took back 10 Frumples."
+        assert paid[-1] == ("8", -10)
+        assert sent[3][-1].description == "<@8> -10" and sent[3][-1].title.startswith("↩️ Took back")
+
+    asyncio.run(go())
+
+    # Without a recap channel the recap goes to the check-in channel; without a payout channel, no payout message.
+    for v in sent.values():
+        v.clear()
+    cog, guild = make_cog(channel=1)
+    s2 = {"name": "FFF", "creator_id": None, "awards": {}, "attendees": ["8"]}
+
+    async def go2():
+        await cog.pay(guild, s2, {"8": 10})
+        await cog.post_recap(s2)
+
+    asyncio.run(go2())
+    assert len(sent[1]) == 1 and sent[2] == [] and sent[3] == []

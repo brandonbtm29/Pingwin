@@ -635,7 +635,29 @@ SECTIONS: list[dict[str, Any]] = [
         "in UnbelievaBoat and posts a recap.",
         "fields": [
             F("enabled", "toggle", "Turn on attendance", False),
-            F("channel", "channel", "Post recaps and check-in buttons in", None, "For example #events."),
+            F(
+                "channel",
+                "channel",
+                "Post check-in buttons in",
+                None,
+                "For example #events. Recaps go here too unless you pick a channel for them.",
+            ),
+            F(
+                "recap_channel",
+                "channel",
+                "Post recaps in",
+                None,
+                "Who came and what they got, and any payouts that failed. For example your mod log. "
+                "Empty = the check-in channel.",
+            ),
+            F(
+                "payout_channel",
+                "channel",
+                "Post payouts in",
+                None,
+                "A message whenever Pingwin adds Frumples (or takes them back), like UnbelievaBoat's add-money "
+                "replies. For example the channel where people check their balance. Empty = no payout messages.",
+            ),
             F("currency", "text", "Currency name", "Frumples"),
             F("amount", "number", "Frumples per event attended", 10, min=0, max=100000),
             F(

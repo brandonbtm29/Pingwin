@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.46.1 (2026-12-02)
+- **Attendance: recaps and payouts can each have their own channel.** *Post recaps in* (for example the mod log)
+  takes the recap; empty means the check-in channel, as before. The new *Post payouts in* (for example the channel
+  where people check their balance) gets a message whenever Pingwin adds Frumples or takes them back, since
+  UnbelievaBoat's API doesn't post anything itself. Mentions in it don't ping. Check-in buttons stay in *Post
+  check-in buttons in*.
+
 ## 0.46.0 (2026-12-02)
 - **Attendance rewards per event.** On the dashboard, *Event attendance and Frumples* has a new *Frumples by event*
   list: keywords and an amount, like the event reminders' roles (e.g. "game day" 25, "MMM" 5, "FFF" 0). An event uses
