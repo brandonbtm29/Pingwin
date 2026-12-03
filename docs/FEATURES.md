@@ -134,6 +134,10 @@ stay where everyone already checks them.
   `/pingwin attendance code`.
 - **When it ends** (the host ends it, its end time passes, or everyone has left the voice channel for 15
   minutes), Pingwin adds the reward in UnbelievaBoat (plus an optional host bonus) and posts a recap.
+- **Different rewards per event**: *Frumples by event* lists keywords and an amount, like the event reminders'
+  roles. An event uses the first row whose keywords are in its name (whole words, any case); the description only
+  counts when no row matches the name. A row with 0 means Pingwin doesn't take attendance at those events (no
+  button, no recap). *Events that match no row* get the usual *Frumples per event attended*, or are skipped.
 
 | Command | Who | What |
 |---|---|---|
@@ -148,8 +152,11 @@ or remove people and to retry payments that didn't go through.
 **UnbelievaBoat token**
 
 1. Go to [unbelievaboat.com/applications](https://unbelievaboat.com/applications) and sign in with Discord.
-2. **Create Application** (any name, like Pingwin), then copy its **token** into the Features tab.
-3. Use the application's **Authorize** link to add it to your server, with the **Economy** permission.
+2. With **New application** picked (there's no Create button), paste your bot's client ID into **Bot Client ID**:
+   it's the **Application ID** under General Information in the Discord Developer Portal. Copy the **token** it
+   shows into the Features tab. (**Regenerate** makes a new one and stops the old one working.)
+3. Open the application's **Authorize** link and add it to your server with the **Economy** permission. Your server
+   under *Authorized applications* then lists it.
 
 Pingwin only adds to (or takes back from) balances for attendance; it doesn't read or change anything else.
 

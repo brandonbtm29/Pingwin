@@ -59,6 +59,22 @@ def attendees(session: dict[str, Any], min_minutes: int, now: float) -> list[str
     return sorted(people)
 
 
+def reward_for(name: str, description: str, cfg) -> int | None:
+    """The Frumples for an event, or None when Pingwin doesn't take attendance at it. The first row of "Frumples by
+    event" whose keywords are in the event's name wins (whole words, any case, like the event reminders' roles); the
+    description only counts when no row matches the name. A row with 0 skips its events. Events that match no row get
+    the usual amount, unless they're set to be skipped."""
+    rows = getattr(cfg, "rewards", ()) or ()
+    for where in (name or "", description or ""):
+        for row in rows:
+            if any(events.keyword_in(kw, where) for kw in getattr(row, "keywords", ()) or ()):
+                amount = int(getattr(row, "amount", 0) or 0)
+                return amount if amount > 0 else None
+    if getattr(cfg, "unlisted", "usual") == "skip":
+        return None
+    return int(cfg.amount)
+
+
 def awards_for(people: list[str], creator: str | None, amount: int, host_bonus: int) -> dict[str, int]:
     return {u: amount + (host_bonus if creator and u == creator else 0) for u in people}
 
@@ -260,9 +276,17 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                 live_keys.add(key)
                 ends = event.end_time + (start - event.start_time) if event.end_time else None
                 if key not in sessions:
+                    amount = reward_for(event.name, getattr(event, "description", "") or "", self.cfg)
+                    if amount is None:
+                        skipped = self.__dict__.setdefault("_skipped", set())
+                        if key not in skipped:
+                            skipped.add(key)
+                            log.info("Not taking attendance for %s (0 Frumples, or it matches no row)", event.name)
+                        continue
                     sessions[key] = self._new_session(event, now, ends)
+                    sessions[key]["amount"] = amount
                     changed = True
-                    log.info("Taking attendance for %s", event.name)
+                    log.info("Taking attendance for %s (%s each)", event.name, amount)
                     await self._post_checkin(event, key, sessions[key])
                 s = sessions[key]
                 if not s.get("finalized"):
@@ -391,7 +415,7 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                 pass
         if not people:
             return
-        amounts = awards_for(people, s.get("creator_id"), self.cfg.amount, self.cfg.host_bonus)
+        amounts = awards_for(people, s.get("creator_id"), s.get("amount", self.cfg.amount), self.cfg.host_bonus)
         await self.pay(guild, s, amounts)
         await self.post_recap(s)
 
@@ -473,7 +497,7 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
             cur = self.cfg.currency or "Frumples"
             if action == "add" and uid in now_in - before or action == "pay":
                 targets = (
-                    awards_for([uid], s.get("creator_id"), self.cfg.amount, self.cfg.host_bonus)
+                    awards_for([uid], s.get("creator_id"), s.get("amount", self.cfg.amount), self.cfg.host_bonus)
                     if action == "add"
                     else {u: a["amount"] for u, a in s["awards"].items() if a.get("status") == "failed"}
                 )

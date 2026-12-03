@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.46.0 (2026-12-02)
+- **Attendance rewards per event.** On the dashboard, *Event attendance and Frumples* has a new *Frumples by event*
+  list: keywords and an amount, like the event reminders' roles (e.g. "game day" 25, "MMM" 5, "FFF" 0). An event uses
+  the first row whose keywords are in its name, or in its description when no row matches the name. 0 means Pingwin
+  doesn't take attendance at those events. *Events that match no row* get the usual amount (as before) or are
+  skipped. Each event keeps the amount it started with, so a payout, a late `/pingwin attendance add` or a retry pays
+  what the event was worth.
+- Dashboard tables can have number columns.
+- The UnbelievaBoat token steps say how the site actually works: you paste your bot's client ID under *New
+  application*; there's no Create button.
+
 ## 0.45.1 (2026-11-30)
 - **One series' poll no longer counts for another.** Pingwin reads Discord's own polls in the polls channel for
   event reminders and the "Did ... happen?" card, but it took them all as the series' polls: on MMM's night, an

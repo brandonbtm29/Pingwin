@@ -775,6 +775,7 @@ function rowsInput(field, rows, onChange) {
         if (col.type === "role") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, roleOptions(row[col.key])); inp.value = row[col.key] || ""; }
         else if (col.type === "channel") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, channelOptions(row[col.key])); inp.value = row[col.key] || ""; }
         else if (col.type === "toggle") inp = el("input", { type: "checkbox", class: "cell-check", checked: !!row[col.key], "aria-label": col.label, onchange: (e) => set(e.target.checked) });
+        else if (col.type === "number") inp = el("input", { type: "number", min: "0", step: "1", value: row[col.key] ?? "", "aria-label": col.label, oninput: (e) => set(e.target.value) });
         else inp = el("input", { value: row[col.key] || "", "aria-label": col.label, oninput: (e) => set(e.target.value) });
         return el("td", {}, inp);
       }),

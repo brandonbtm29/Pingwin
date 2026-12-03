@@ -638,6 +638,30 @@ SECTIONS: list[dict[str, Any]] = [
             F("channel", "channel", "Post recaps and check-in buttons in", None, "For example #events."),
             F("currency", "text", "Currency name", "Frumples"),
             F("amount", "number", "Frumples per event attended", 10, min=0, max=100000),
+            F(
+                "rewards",
+                "rows",
+                "Frumples by event",
+                [],
+                "An event uses the first row whose keywords are in its name as whole words (any case; game also "
+                "matches Games), like the event reminders' roles. The description only counts when no row matches "
+                "the name. 0 = don't take attendance at those events.",
+                add_label="+ Add events",
+                columns=[
+                    {"key": "keywords", "type": "tags", "label": "Event name has (comma separated)"},
+                    {"key": "amount", "type": "number", "label": "Frumples (0 = skip)"},
+                ],
+            ),
+            F(
+                "unlisted",
+                "select",
+                "Events that match no row",
+                "usual",
+                options=[
+                    ["usual", "Take attendance and pay the Frumples per event above"],
+                    ["skip", "Don't take attendance"],
+                ],
+            ),
             F("host_bonus", "number", "Extra for the host (whoever created the event)", 0, min=0, max=100000),
             F(
                 "min_minutes",
@@ -683,8 +707,9 @@ SECTIONS: list[dict[str, Any]] = [
                 "secret",
                 "UnbelievaBoat API token",
                 None,
-                "unbelievaboat.com/applications → Create Application → copy the token, then use its Authorize link to "
-                "add it to your server (needs the Economy permission).",
+                "unbelievaboat.com/applications → with New application picked, paste your bot's client ID (Discord "
+                "Developer Portal → General Information → Application ID) → copy the token, then open its Authorize "
+                "link and add it to your server with the Economy permission.",
             ),
         ],
     },
@@ -812,6 +837,8 @@ def _parse_value(section: dict, field: dict, raw: Any) -> Any:
                     row[col["key"]] = _parse_value(section, {**field, "type": "channel", "default": None}, v)
                 elif col["type"] == "toggle":
                     row[col["key"]] = v is True or str(v).strip().casefold() in ("true", "1", "yes", "on")
+                elif col["type"] == "number":
+                    row[col["key"]] = _row_number(section, field, col, v)
                 else:
                     row[col["key"]] = "" if v is None else str(v).strip()
             if any(row.values()):
@@ -905,6 +932,19 @@ def parse_features(data: dict[str, Any]) -> Features:
     return features
 
 
+def _row_number(section, field: dict[str, Any], col: dict[str, Any], v: Any) -> int:
+    """A whole number of 0 or more in a table row; blank is 0."""
+    text = "" if v is None else str(v).strip()
+    try:
+        n = int(text) if text else 0
+    except ValueError:
+        n = -1
+    if n < 0:
+        where = _where(section, field) if section else field["label"]
+        raise ConfigError(f"{where}: {col['label']} must be a whole number, 0 or more")
+    return n
+
+
 def to_toml_value(field: dict[str, Any], value: Any) -> Any:
     """Turn a dashboard value into what config.toml stores."""
     t = field["type"]
@@ -929,6 +969,8 @@ def to_toml_value(field: dict[str, Any], value: Any) -> Any:
                     v = int(v) if str(v or "").strip().isdigit() else 0
                 elif col["type"] == "toggle":
                     v = v is True or str(v).strip().casefold() in ("true", "1", "yes", "on")
+                elif col["type"] == "number":
+                    v = _row_number(None, field, col, v)
                 else:
                     v = str(v or "").strip()
                 row[col["key"]] = v

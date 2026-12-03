@@ -148,3 +148,113 @@ def test_a_voice_event_from_start_to_finish(tmp_path, monkeypatch):
         assert s["awards"]["7"] == {"amount": 15, "status": "failed", "error": "no UnbelievaBoat token set"}
 
     asyncio.run(go())
+
+
+def test_rewards_by_event_name():
+    import pytest as _pytest
+
+    from pingwin.config import ConfigError
+    from pingwin.features import SECTIONS, to_toml_value
+
+    raw = {
+        "attendance": {
+            "enabled": True,
+            "amount": 10,
+            "rewards": [
+                {"keywords": ["game day", "tabletop"], "amount": 25},
+                {"keywords": ["FFF"], "amount": 0},
+                {"keywords": ["MMM"], "amount": "5"},
+            ],
+        }
+    }
+    a = parse_config(raw, require_token=False).features.attendance
+    assert a.unlisted == "usual" and [r.amount for r in a.rewards] == [25, 0, 5]
+    assert att.reward_for("Gameday: Helldivers", "", a) == 25  # joined words and any case match
+    assert att.reward_for("Saturday Games", "bring snacks", a) == 10  # "games" alone isn't "game day"
+    assert att.reward_for("Saturday Games", "bring a tabletop game", a) == 25  # no row matches the name: description
+    assert att.reward_for("December 4th FFF", "", a) is None  # 0 = don't take attendance
+    assert att.reward_for("MMM: The Brothers Grimm", "an FFF crossover", a) == 5  # the name wins over the description
+    assert att.reward_for("Movie night", "MMM is on", a) == 5  # the description counts when the name matches nothing
+    assert att.reward_for("Book club", "", a) == 10  # matches no row: the usual amount
+    raw["attendance"]["unlisted"] = "skip"
+    assert att.reward_for("Book club", "", parse_config(raw, require_token=False).features.attendance) is None
+    plain = parse_config({"attendance": {}}, require_token=False).features.attendance
+    assert att.reward_for("Anything", "", plain) == 10  # no rows at all: same as before 0.46
+
+    field = next(f for s in SECTIONS if s["key"] == "attendance" for f in s["fields"] if f["key"] == "rewards")
+    rows = to_toml_value(field, [{"keywords": "Game Day, Tabletop", "amount": "25"}, {"keywords": "", "amount": ""}])
+    assert rows == [{"keywords": ["Game Day", "Tabletop"], "amount": 25}]  # the empty row is dropped
+    for bad in ("ten", "-5", "2.5"):
+        with _pytest.raises(ConfigError):
+            to_toml_value(field, [{"keywords": "MMM", "amount": bad}])
+        with _pytest.raises(ConfigError):
+            parse_config({"attendance": {"rewards": [{"keywords": ["MMM"], "amount": bad}]}}, require_token=False)
+
+
+def test_each_event_pays_its_own_reward(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import discord
+
+    from pingwin import store
+
+    monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
+    clock = {"t": 1_800_000_000.0}
+    monkeypatch.setattr(att.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(att.discord.utils, "utcnow", lambda: datetime.fromtimestamp(clock["t"], tz=UTC))
+    start = datetime.fromtimestamp(clock["t"] - 60, tz=UTC)
+
+    def ev(eid, name, channel_id):
+        return SimpleNamespace(
+            id=eid,
+            name=name,
+            description="",
+            start_time=start,
+            end_time=None,
+            status=discord.EventStatus.active,
+            entity_type=discord.EntityType.voice,
+            channel_id=channel_id,
+            creator_id=7,
+        )
+
+    rooms = {10: SimpleNamespace(voice_states={7: None, 8: None}), 11: SimpleNamespace(voice_states={7: None})}
+    game, fff = ev(1, "Game Day", 10), ev(2, "FFF: Scream", 11)
+    guild = SimpleNamespace(id=99, scheduled_events=[game, fff], get_channel=rooms.get, get_member=lambda uid: None)
+    cfg = parse_config(
+        {
+            "attendance": {
+                "enabled": True,
+                "amount": 10,
+                "host_bonus": 5,
+                "rewards": [{"keywords": ["game day"], "amount": 25}, {"keywords": ["FFF"], "amount": 0}],
+            }
+        },
+        require_token=False,
+    )
+    bot = SimpleNamespace(
+        features=SimpleNamespace(attendance=cfg.features.attendance, secret=lambda name: ""),
+        is_active=True,
+        home_guild=guild,
+        text_channel=lambda cid: None,
+        loop=None,
+        get_cog=lambda name: None,
+    )
+
+    async def go():
+        cog = att.Attendance.__new__(att.Attendance)
+        cog.bot, cog.http = bot, None
+        await att.Attendance.check.coro(cog)
+        await att.Attendance.check.coro(cog)  # a skipped event stays skipped (and is logged once)
+        sessions = store.load(att.STATE)["sessions"]
+        ((key, s),) = sessions.items()  # only Game Day: FFF is set to 0
+        assert s["name"] == "Game Day" and s["amount"] == 25
+        assert cog._skipped == {att.session_key(2, start)}
+
+        clock["t"] += 31 * 60
+        game.status = discord.EventStatus.completed
+        await att.Attendance.check.coro(cog)
+        s = store.load(att.STATE)["sessions"][key]
+        assert s["finalized"] and sorted(s["attendees"]) == ["7", "8"]
+        assert {u: a["amount"] for u, a in s["awards"].items()} == {"7": 30, "8": 25}  # the host gets the bonus too
+
+    asyncio.run(go())
