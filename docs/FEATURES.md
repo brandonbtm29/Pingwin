@@ -143,6 +143,9 @@ stay where everyone already checks them.
   roles. An event uses the first row whose keywords are in its name (whole words, any case); the description only
   counts when no row matches the name. A row with 0 means Pingwin doesn't take attendance at those events (no
   button, no recap). *Events that match no row* get the usual *Frumples per event attended*, or are skipped.
+  **Count people in** picks the voice channel people actually gather in when the event lists another one (or
+  is in-person); empty means the event's own. Only the person who made an event (or someone with Manage Events)
+  can change its location in Discord, so this is the way to fix it from the dashboard.
 
 | Command | Who | What |
 |---|---|---|

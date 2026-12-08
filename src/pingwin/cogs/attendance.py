@@ -11,6 +11,7 @@ settings folder (state/attendance.json), so a backup PC can pick up a running ev
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 import time
@@ -71,15 +72,29 @@ def reward_for(name: str, description: str, cfg) -> int | None:
     event" whose keywords are in the event's name wins (whole words, any case, like the event reminders' roles); the
     description only counts when no row matches the name. A row with 0 skips its events. Events that match no row get
     the usual amount, unless they're set to be skipped."""
+    row = matching_row(name, description, cfg)
+    if row is not None:
+        amount = int(getattr(row, "amount", 0) or 0)
+        return amount if amount > 0 else None
+    if getattr(cfg, "unlisted", "usual") == "skip":
+        return None
+    return int(cfg.amount)
+
+
+def matching_row(name: str, description: str, cfg):
+    """The "Frumples by event" row for an event (see reward_for), or None."""
     rows = getattr(cfg, "rewards", ()) or ()
     for where in (name or "", description or ""):
         for row in rows:
             if any(events.keyword_in(kw, where) for kw in getattr(row, "keywords", ()) or ()):
-                amount = int(getattr(row, "amount", 0) or 0)
-                return amount if amount > 0 else None
-    if getattr(cfg, "unlisted", "usual") == "skip":
-        return None
-    return int(cfg.amount)
+                return row
+    return None
+
+
+def voice_for(name: str, description: str, cfg) -> int | None:
+    """The voice channel to count people in when the event's row names one (the event's own otherwise)."""
+    row = matching_row(name, description, cfg)
+    return getattr(row, "voice", None) or None if row is not None else None
 
 
 def awards_for(people: list[str], creator: str | None, amount: int, host_bonus: int) -> dict[str, int]:
@@ -256,8 +271,17 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
         return out
 
     # ----- the clock -------------------------------------------------------
+    def _one_at_a_time(self) -> asyncio.Lock:
+        """Attendance changes wait for each other: each loads the file, may wait on UnbelievaBoat, then saves.
+        Two at once (a double click, or two mods) could pay someone twice or take back twice."""
+        return self.__dict__.setdefault("_lock", asyncio.Lock())
+
     @tasks.loop(minutes=1)
     async def check(self) -> None:
+        async with self._one_at_a_time():
+            await self._check()
+
+    async def _check(self) -> None:
         if not self._on():
             return
         guild = self.bot.home_guild
@@ -290,7 +314,8 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                             skipped.add(key)
                             log.info("Not taking attendance for %s (0 Frumples, or it matches no row)", event.name)
                         continue
-                    sessions[key] = self._new_session(event, now, ends)
+                    room = voice_for(event.name, getattr(event, "description", "") or "", self.cfg)
+                    sessions[key] = self._new_session(event, now, ends, room)
                     sessions[key]["amount"] = amount
                     changed = True
                     log.info("Taking attendance for %s (%s each)", event.name, amount)
@@ -357,15 +382,20 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
             log.exception("Attendance: couldn't read the events' repeat rules")
             return {}
 
-    def _new_session(self, event: discord.ScheduledEvent, now: float, ends: datetime | None) -> dict[str, Any]:
+    def _new_session(
+        self, event: discord.ScheduledEvent, now: float, ends: datetime | None, room: int | None = None
+    ) -> dict[str, Any]:
+        """A new attendance record. `room` is a voice channel to count people in instead of the event's own."""
         kind = {discord.EntityType.voice: "voice", discord.EntityType.stage_instance: "stage"}.get(
             event.entity_type, "external"
         )
+        if room:
+            kind = "voice"
         s: dict[str, Any] = {
             "event_id": event.id,
             "name": event.name,
             "kind": kind,
-            "channel_id": event.channel_id if kind != "external" else None,
+            "channel_id": room or (event.channel_id if kind != "external" else None),
             "creator_id": str(event.creator_id) if event.creator_id else None,
             "started_at": now,
             "ends_at": ends.timestamp() if ends else None,
@@ -507,6 +537,10 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
     # ----- changes by mods (commands and dashboard) -------------------------
     async def change(self, key: str, uid: str, action: str) -> str:
         """add/remove someone, or pay whoever's unpaid. Works during and after the event."""
+        async with self._one_at_a_time():
+            return await self._change(key, uid, action)
+
+    async def _change(self, key: str, uid: str, action: str) -> str:
         guild = self.bot.home_guild
         state = store.load(STATE)
         s = state.get("sessions", {}).get(key)

@@ -596,12 +596,18 @@ def _guild_info(guild: discord.Guild | None) -> dict[str, Any]:
         for c in guild.text_channels
         if c.permissions_for(me).send_messages and c.permissions_for(me).view_channel
     ]
+    voice = [
+        {"id": str(c.id), "name": c.name, "category": c.category.name if c.category else ""}
+        for c in sorted([*guild.voice_channels, *guild.stage_channels], key=lambda c: c.position)
+        if c.permissions_for(me).view_channel
+    ]
     return {
         "guild": {"id": str(guild.id), "name": guild.name, "icon": guild.icon.url if guild.icon else None},
         "bot_role": me.top_role.name,
         "can_manage_roles": me.guild_permissions.manage_roles,
         "roles": roles,
         "channels": channels,
+        "voice_channels": voice,
     }
 
 

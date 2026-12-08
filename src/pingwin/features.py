@@ -667,11 +667,13 @@ SECTIONS: list[dict[str, Any]] = [
                 [],
                 "An event uses the first row whose keywords are in its name as whole words (any case; game also "
                 "matches Games), like the event reminders' roles. The description only counts when no row matches "
-                "the name. 0 = don't take attendance at those events.",
+                "the name. 0 = don't take attendance at those events. Count people in: the voice channel people "
+                "actually watch in, when the event lists another one (empty = the event's own).",
                 add_label="+ Add events",
                 columns=[
                     {"key": "keywords", "type": "tags", "label": "Event name has (comma separated)"},
                     {"key": "amount", "type": "number", "label": "Frumples (0 = skip)"},
+                    {"key": "voice", "type": "voice", "label": "Count people in"},
                 ],
             ),
             F(
@@ -855,7 +857,7 @@ def _parse_value(section: dict, field: dict, raw: Any) -> Any:
                     if isinstance(v, str):
                         v = [p for p in (x.strip() for x in v.split(",")) if p]
                     row[col["key"]] = tuple(str(x).strip() for x in (v or []) if str(x).strip())
-                elif col["type"] == "channel":
+                elif col["type"] in ("channel", "voice"):
                     row[col["key"]] = _parse_value(section, {**field, "type": "channel", "default": None}, v)
                 elif col["type"] == "toggle":
                     row[col["key"]] = v is True or str(v).strip().casefold() in ("true", "1", "yes", "on")
@@ -917,7 +919,7 @@ class Features:
                             cv = getattr(r, col["key"])
                             if col["type"] == "tags":
                                 cv = ", ".join(cv)
-                            elif col["type"] == "channel":
+                            elif col["type"] in ("channel", "voice"):
                                 cv = str(cv) if cv else ""
                             elif col["type"] == "toggle":
                                 cv = bool(cv)
@@ -987,7 +989,7 @@ def to_toml_value(field: dict[str, Any], value: Any) -> Any:
                 v = item.get(col["key"], "")
                 if col["type"] == "tags":
                     v = [p.strip() for p in str(v).split(",") if p.strip()]
-                elif col["type"] == "channel":
+                elif col["type"] in ("channel", "voice"):
                     v = int(v) if str(v or "").strip().isdigit() else 0
                 elif col["type"] == "toggle":
                     v = v is True or str(v).strip().casefold() in ("true", "1", "yes", "on")

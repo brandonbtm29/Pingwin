@@ -183,7 +183,7 @@ def test_rewards_by_event_name():
 
     field = next(f for s in SECTIONS if s["key"] == "attendance" for f in s["fields"] if f["key"] == "rewards")
     rows = to_toml_value(field, [{"keywords": "Game Day, Tabletop", "amount": "25"}, {"keywords": "", "amount": ""}])
-    assert rows == [{"keywords": ["Game Day", "Tabletop"], "amount": 25}]  # the empty row is dropped
+    assert rows == [{"keywords": ["Game Day", "Tabletop"], "amount": 25, "voice": 0}]  # the empty row is dropped
     for bad in ("ten", "-5", "2.5"):
         with _pytest.raises(ConfigError):
             to_toml_value(field, [{"keywords": "MMM", "amount": bad}])
@@ -412,5 +412,110 @@ def test_a_quick_early_visit_doesnt_end_the_event(tmp_path, monkeypatch):
         assert not s["finalized"]
         s = await tick(16 * 60)  # 15 minutes after they've all gone: over
         assert s["finalized"] and s["attendees"] == ["7", "8"]
+
+    asyncio.run(go())
+
+
+def test_counting_people_in_another_voice_channel(tmp_path, monkeypatch):
+    """Like MMM and FFF on 2026-12-07: the events list Streaming, but everyone watches in Beanbag Chairs."""
+    from types import SimpleNamespace
+
+    import discord
+
+    from pingwin import store
+
+    raw = {"attendance": {"enabled": True, "rewards": [{"keywords": ["MMM", "FFF"], "amount": 10, "voice": "11"}]}}
+    cfg = parse_config(raw, require_token=False)
+    a = cfg.features.attendance
+    assert a.rewards[0].voice == 11 and att.voice_for("MMM", "", a) == 11 and att.voice_for("Game Day", "", a) is None
+    assert cfg.features.as_json()["attendance"]["rewards"][0]["voice"] == "11"
+    empty = parse_config({"attendance": {"rewards": [{"keywords": ["MMM"], "amount": 10}]}}, require_token=False)
+    assert att.voice_for("MMM", "", empty.features.attendance) is None  # the event's own
+
+    monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
+    clock = {"t": 1_800_000_000.0}
+    monkeypatch.setattr(att.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(att.discord.utils, "utcnow", lambda: datetime.fromtimestamp(clock["t"], tz=UTC))
+    streaming, beanbags = SimpleNamespace(voice_states={}), SimpleNamespace(voice_states={7: None, 8: None})
+    event = SimpleNamespace(
+        id=1,
+        name="MMM",
+        description="",
+        start_time=datetime.fromtimestamp(clock["t"], tz=UTC),
+        end_time=None,
+        status=discord.EventStatus.active,
+        entity_type=discord.EntityType.voice,
+        channel_id=10,
+        creator_id=7,
+    )
+    guild = SimpleNamespace(
+        id=99, scheduled_events=[event], get_channel={10: streaming, 11: beanbags}.get, get_member=lambda uid: None
+    )
+    bot = SimpleNamespace(
+        features=SimpleNamespace(attendance=a, secret=lambda name: ""),
+        is_active=True,
+        home_guild=guild,
+        text_channel=lambda cid: None,
+        loop=None,
+        get_cog=lambda name: None,
+    )
+
+    async def go():
+        cog = att.Attendance.__new__(att.Attendance)
+        cog.bot, cog.http = bot, None
+        await att.Attendance.check.coro(cog)
+        clock["t"] += 40 * 60
+        event.status = discord.EventStatus.completed
+        await att.Attendance.check.coro(cog)
+        (s,) = store.load(att.STATE)["sessions"].values()
+        assert s["channel_id"] == 11 and s["finalized"] and s["attendees"] == ["7", "8"]
+
+    asyncio.run(go())
+
+
+def test_two_changes_at_once_dont_pay_or_take_back_twice(tmp_path, monkeypatch):
+    """Like 2026-12-07: the same take-back sent twice at the same moment took 10 Frumples back twice."""
+    from types import SimpleNamespace
+
+    from pingwin import store
+
+    monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
+    moved: list[tuple[str, int]] = []
+
+    async def slow_pay(http, token, guild_id, uid, amount, balance, reason):
+        await asyncio.sleep(0.01)  # UnbelievaBoat takes a moment: the other request gets in meanwhile
+        moved.append((uid, amount))
+
+    monkeypatch.setattr(att, "add_to_unbelievaboat", slow_pay)
+    cfg = parse_config({"attendance": {"enabled": True, "amount": 10}}, require_token=False)
+    bot = SimpleNamespace(
+        features=SimpleNamespace(attendance=cfg.features.attendance, secret=lambda name: "token"),
+        home_guild=SimpleNamespace(id=99),
+        text_channel=lambda cid: None,
+    )
+    s = {
+        "name": "MMM",
+        "creator_id": None,
+        "amount": 10,
+        "finalized": True,
+        "started_at": 0.0,
+        "ended_at": 3600.0,
+        "seconds": {},
+        "open": {},
+        "checked_in": [],
+        "added": [],
+        "removed": [],
+        "attendees": [],
+        "awards": {},
+    }
+    store.save(att.STATE, {"sessions": {"k": s}})
+
+    async def go():
+        cog = att.Attendance.__new__(att.Attendance)
+        cog.bot, cog.http = bot, SimpleNamespace(closed=False)
+        await asyncio.gather(cog.change("k", "8", "add"), cog.change("k", "8", "add"))
+        assert moved == [("8", 10)]
+        await asyncio.gather(cog.change("k", "8", "remove"), cog.change("k", "8", "remove"))
+        assert moved == [("8", 10), ("8", -10)]
 
     asyncio.run(go())

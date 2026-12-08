@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.48.0 (2026-12-07)
+- **Attendance: count people in another voice channel.** *Frumples by event* has a *Count people in* column: the
+  voice channel people actually gather in, when the event lists another one (MMM and FFF list Streaming, but
+  everyone watches in Beanbag Chairs). Empty means the event's own channel.
+- **Attendance changes happen one at a time.** Two at once (a double click, two mods, or a repeated request) could
+  pay someone twice or take back twice, because each waited on UnbelievaBoat between loading and saving.
+- The dashboard lists voice channels for pickers that need one.
+
 ## 0.47.0 (2026-12-07)
 - **Rate for someone else.** The Rate it post has a second button, **Rate for someone else**, for whoever's
   watching with you: a member who isn't rating themselves, a guest who rated before, or someone not in the

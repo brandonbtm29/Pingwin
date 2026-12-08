@@ -692,6 +692,14 @@ function channelOptions(current) {
   return opts;
 }
 
+function voiceOptions(current) {
+  const rooms = state?.voice_channels || [];
+  const opts = [el("option", { value: "" }, "The event's own")];
+  for (const c of rooms) opts.push(el("option", { value: c.id }, `🔊 ${c.name}${c.category ? "  ·  " + c.category : ""}`));
+  if (current && !rooms.some((c) => c.id === current)) opts.push(el("option", { value: current }, `Voice channel ${current} (Pingwin can't see it)`));
+  return opts;
+}
+
 function roleOptions(current) {
   // Bot roles, @everyone and time zone roles are never the right answer in a feature's role setting.
   const tz = new Set((state?.config?.roles?.menus || []).filter((m) => m.timezone).flatMap((m) => m.roles.map((r) => r.name.toLowerCase())));
@@ -774,6 +782,7 @@ function rowsInput(field, rows, onChange) {
         let inp;
         if (col.type === "role") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, roleOptions(row[col.key])); inp.value = row[col.key] || ""; }
         else if (col.type === "channel") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, channelOptions(row[col.key])); inp.value = row[col.key] || ""; }
+        else if (col.type === "voice") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, voiceOptions(row[col.key])); inp.value = row[col.key] || ""; }
         else if (col.type === "toggle") inp = el("input", { type: "checkbox", class: "cell-check", checked: !!row[col.key], "aria-label": col.label, onchange: (e) => set(e.target.checked) });
         else if (col.type === "number") inp = el("input", { type: "number", min: "0", step: "1", value: row[col.key] ?? "", "aria-label": col.label, oninput: (e) => set(e.target.value) });
         else inp = el("input", { value: row[col.key] || "", "aria-label": col.label, oninput: (e) => set(e.target.value) });
