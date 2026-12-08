@@ -455,6 +455,148 @@ class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pingwin:r
         await open_rating(interaction, self.hid)
 
 
+class RateForButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pingwin:ratefor:(?P<hid>[0-9a-f]+)"):
+    """Rate for someone watching with you: a member who isn't rating themselves, or a guest without Discord."""
+
+    def __init__(self, hid: str) -> None:
+        super().__init__(
+            discord.ui.Button(
+                label="Rate for someone else",
+                emoji="👥",
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"pingwin:ratefor:{hid}",
+            )
+        )
+        self.hid = hid
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(match["hid"])
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return getattr(interaction.client, "is_active", True)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        lib = movies.load()
+        entry = next((e for e in lib["history"] if e["id"] == self.hid), None)
+        if entry is None or entry.get("prompt", {}).get("closed"):
+            await interaction.response.send_message("Ratings for this one have closed.", ephemeral=True)
+            return
+        cog = interaction.client.get_cog("MovieNight")  # type: ignore[union-attr]
+        names = cog._rater_names(lib) if cog is not None else movies.rater_names(lib)
+        view = RateForView(interaction, self.hid, movies.recent_guests(lib, names))
+        await interaction.response.send_message(RateForView.TEXT, view=view, ephemeral=True)
+
+
+def may_enter_for(interaction: discord.Interaction, entry: dict[str, Any], key: str, name: str) -> str:
+    """Why this member can't rate for `key` ("" if they can). Mods can change anyone's."""
+    cog = interaction.client.get_cog("MovieNight")  # type: ignore[union-attr]
+    if cog is not None and cog.is_movie_mod(interaction.user):
+        return ""
+    problem = movies.entered_for_problem(entry, key, str(interaction.user.id))
+    return f"You can't rate for {name}: {problem}." if problem else ""
+
+
+async def open_rating_for(interaction: discord.Interaction, hid: str, key: str, name: str, member_id: str | None):
+    """The Rate it form for someone else (a member's ID as `key`, or a guest's 'name:...')."""
+    lib = movies.load()
+    entry = next((e for e in lib["history"] if e["id"] == hid), None)
+    if entry is None or entry.get("prompt", {}).get("closed"):
+        await interaction.response.send_message("Ratings for this one have closed.", ephemeral=True)
+        return
+    if problem := may_enter_for(interaction, entry, key, name):
+        await interaction.response.send_message(problem, ephemeral=True)
+        return
+    movie = lib["movies"].get(entry["movie_id"], {"title": "the movie"})
+    by = interaction.user
+    await interaction.response.send_modal(
+        RateModal(
+            hid,
+            movie,
+            entry,
+            key,
+            pick_person=interaction.guild is not None,
+            for_name=name,
+            member_id=member_id,
+            by=str(by.id),
+            by_name=getattr(by, "display_name", by.name),
+        )
+    )
+
+
+class RateForView(ExpiringView):
+    """Who you're rating for: a member, a guest who rated before, or someone new who isn't in the Discord."""
+
+    TEXT = "Who are you rating for? Pick someone in the server, or a guest who isn't in the Discord."
+
+    def __init__(self, interaction: discord.Interaction, hid: str, guests: list[tuple[str, str]]) -> None:
+        super().__init__(interaction, "That menu expired. Press **Rate for someone else** again.", 600)
+        self.hid, self.guest_names = hid, dict(guests)
+        member = discord.ui.UserSelect(placeholder="Someone in the server…", min_values=1, max_values=1)
+        member.callback = self.picked_member
+        self.member = member
+        self.add_item(member)
+        self.guest = None
+        if guests:
+            self.guest = discord.ui.Select(
+                placeholder="A guest who rated before…",
+                options=[discord.SelectOption(label=name[:100], value=key[:100]) for key, name in guests[:25]],
+            )
+            self.guest.callback = self.picked_guest
+            self.add_item(self.guest)
+        new = discord.ui.Button(label="Someone not in the Discord", emoji="✏️", style=discord.ButtonStyle.secondary)
+        new.callback = self.new_guest
+        self.add_item(new)
+
+    async def picked_member(self, interaction: discord.Interaction) -> None:
+        who = self.member.values[0]
+        if getattr(who, "bot", False):
+            await interaction.response.send_message("Bots don't rate movies.", ephemeral=True)
+            return
+        if who.id == interaction.user.id:  # themselves: the usual form
+            await open_rating(interaction, self.hid)
+            return
+        await open_rating_for(interaction, self.hid, str(who.id), who.display_name, str(who.id))
+
+    async def picked_guest(self, interaction: discord.Interaction) -> None:
+        key = self.guest.values[0]
+        await open_rating_for(interaction, self.hid, key, self.guest_names.get(key, key[5:]), None)
+
+    async def new_guest(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(GuestNameModal(self))
+
+
+class GuestNameModal(discord.ui.Modal, title="Who are you rating for?"):
+    name = discord.ui.TextInput(label="Their name", max_length=40, placeholder="Like Grace")
+
+    def __init__(self, picker: RateForView) -> None:
+        super().__init__()
+        self.picker = picker
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            name = movies.guest_name(str(self.name.value))
+        except ValueError as e:
+            await interaction.response.send_message(str(e), ephemeral=True)
+            return
+        # A form can't open another form, so the menu turns into a button that opens theirs.
+        key = movies.guest_key(name)
+        name = self.picker.guest_names.get(key, name)  # the way they were written before
+        button = discord.ui.Button(label=f"Rate for {name}"[:80], emoji="⭐", style=discord.ButtonStyle.primary)
+
+        async def go(i: discord.Interaction) -> None:
+            await open_rating_for(i, self.picker.hid, key, name, None)
+
+        button.callback = go
+        self.picker.clear_items()
+        self.picker.add_item(button)
+        await interaction.response.edit_message(
+            content=f"Rating for **{name}**, who isn't in the Discord. Same name next time keeps their ratings "
+            "together.",
+            view=self.picker,
+        )
+
+
 async def open_rating(interaction: discord.Interaction, hid: str) -> None:
     lib = movies.load()
     entry = next((e for e in lib["history"] if e["id"] == hid), None)
@@ -486,11 +628,20 @@ class RateModal(discord.ui.Modal):
         draft: dict[str, Any] | None = None,
         draft_id: str | None = None,
         pick_person: bool = True,
+        for_name: str | None = None,
+        member_id: str | None = None,
+        by: str | None = None,
+        by_name: str = "",
     ):
         """The Rate it form. `draft` fills in a voice message's score and words (`draft_id` is its card, which
-        this form then replaces); `pick_person` is off in DMs, where Discord can't list the server's members."""
-        super().__init__(title=f"Rate {movie['title']}"[:45])
+        this form then replaces); `pick_person` is off in DMs, where Discord can't list the server's members.
+        With `for_name`, member `by` is rating for someone else: rater key `uid` (a member's ID, `member_id`, or
+        a guest's 'name:...')."""
+        theirs = for_name is not None
+        title = f"{for_name}'s rating: {movie['title']}" if theirs else f"Rate {movie['title']}"
+        super().__init__(title=title if len(title) <= 45 else title[:44] + "…")
         self.hid, self.uid, self.draft_id = hid, uid, draft_id
+        self.for_name, self.member_id, self.by, self.by_name = for_name, member_id, by, by_name
         mine = {**entry.get("ratings", {}).get(uid, {}), **(draft or {})}  # a voice message's score and words
         self.question, self.asker = movies.question_for(entry, uid)
 
@@ -511,8 +662,12 @@ class RateModal(discord.ui.Modal):
             max_length=COMMENT_LIMIT,
             default=fill("comment", COMMENT_LIMIT),
         )
-        self.add_item(discord.ui.Label(text="Your score out of 10", component=self.score))
-        self.add_item(discord.ui.Label(text="What did you think?", component=self.comment))
+        self.add_item(
+            discord.ui.Label(text="Their score out of 10" if theirs else "Your score out of 10", component=self.score)
+        )
+        self.add_item(
+            discord.ui.Label(text="What did they think?" if theirs else "What did you think?", component=self.comment)
+        )
         self.answer = None
         if self.question:
             asker = (entry.get("ratings", {}).get(self.asker or "") or {}).get("name") or "Someone"
@@ -520,14 +675,19 @@ class RateModal(discord.ui.Modal):
             self.answer = discord.ui.TextInput(
                 required=False, max_length=ANSWER_LIMIT, placeholder="Your answer", default=fill("answer", ANSWER_LIMIT)
             )
-            self.add_item(discord.ui.Label(text=f"{asker} asked you"[:45], description=q, component=self.answer))
+            them = "them" if theirs else "you"
+            self.add_item(discord.ui.Label(text=f"{asker} asked {them}"[:45], description=q, component=self.answer))
         self.ask = discord.ui.TextInput(
             placeholder="How many ___ out of ___?",
             required=False,
             max_length=ASK_LIMIT,
             default=fill("ask", ASK_LIMIT),
         )
-        self.add_item(discord.ui.Label(text="Ask someone a question", component=self.ask))
+        self.add_item(
+            discord.ui.Label(
+                text="Their question for someone" if theirs else "Ask someone a question", component=self.ask
+            )
+        )
         self.who = None
         if not pick_person:
             return
@@ -558,6 +718,9 @@ class RateModal(discord.ui.Modal):
             await interaction.response.send_message("Ratings for this one have closed.", ephemeral=True)
             return
         user = interaction.user
+        if self.for_name is not None and (problem := may_enter_for(interaction, entry, self.uid, self.for_name)):
+            await interaction.response.send_message(problem, ephemeral=True)  # someone got there first
+            return
         ask = str(self.ask.value or "").strip()
         picked = self.who.values[0] if self.who is not None and self.who.values else None
         if self.who is None:  # no picker (a DM): whoever they asked before stays
@@ -566,11 +729,12 @@ class RateModal(discord.ui.Modal):
         ask_for, note = pick_asked(entry, self.uid, ask, picked)
         answer = str(self.answer.value or "").strip() if self.answer else ""
         old = dict(entry.get("ratings", {}).get(self.uid) or {})
+        theirs = self.for_name is not None
         movies.add_rating(
             entry,
             self.uid,
-            name=getattr(user, "display_name", user.name),
-            user_id=self.uid,
+            name=self.for_name if theirs else getattr(user, "display_name", user.name),
+            user_id=self.member_id if theirs else self.uid,
             score=score,
             comment=str(self.comment.value or ""),
             answered=self.question if answer else "",
@@ -579,11 +743,16 @@ class RateModal(discord.ui.Modal):
             ask=ask,
             ask_for=str(ask_for.id) if ask_for else None,
             ask_for_name=getattr(ask_for, "display_name", "") if ask_for else "",
+            by=self.by if theirs else None,
+            by_name=self.by_name if theirs else "",
         )
         if old:
             entry["ratings"][self.uid]["at"] = old.get("at", time.time())  # keep its place in the question game
         movies.save(lib)
-        thanks = interaction.client.persona.say("movie_rated", score=f"{score:g}") + note
+        if theirs:
+            thanks = f"Saved **{self.for_name}**'s rating: **{score:g}/10**. ⭐" + note
+        else:
+            thanks = interaction.client.persona.say("movie_rated", score=f"{score:g}") + note
         if self.draft_id:  # from a voice message's card: the card becomes the thank-you
             voice = interaction.client.get_cog("VoiceRatings")  # type: ignore[union-attr]
             if voice is not None:

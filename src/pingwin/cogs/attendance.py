@@ -59,6 +59,13 @@ def attendees(session: dict[str, Any], min_minutes: int, now: float) -> list[str
     return sorted(people)
 
 
+def someone_counted(session: dict[str, Any], min_minutes: int, now: float) -> bool:
+    """Whether anyone has been in the voice channel long enough to count so far. Until then an empty channel
+    doesn't end the event: someone popping in early and leaving shouldn't close it before the others arrive."""
+    need = threshold(min_minutes, now - session["started_at"])
+    return any(seconds_present(session, u, now) >= need for u in set(session["seconds"]) | set(session["open"]))
+
+
 def reward_for(name: str, description: str, cfg) -> int | None:
     """The Frumples for an event, or None when Pingwin doesn't take attendance at it. The first row of "Frumples by
     event" whose keywords are in the event's name wins (whole words, any case, like the event reminders' roles); the
@@ -316,10 +323,10 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                 or (key not in live_keys and event.status != discord.EventStatus.active)
                 or (s.get("ends_at") and now >= s["ends_at"] and event.status != discord.EventStatus.active)
                 or now - s["started_at"] > LONGEST
-                # Everyone who came has left (people who are late don't end it before anyone arrives).
+                # Everyone who came has left (people who are late, or pop in early, don't end it).
                 or (
                     s.get("channel_id")
-                    and (s["seconds"] or s["open"])
+                    and someone_counted(s, self.cfg.min_minutes, now)
                     and not here
                     and now - s.get("last_voice", s["started_at"]) > EMPTY_ENDS_AFTER
                 )

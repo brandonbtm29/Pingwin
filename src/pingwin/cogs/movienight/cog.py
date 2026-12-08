@@ -668,6 +668,9 @@ class MovieNight(
         # after re-loading, so ratings given while we wait on Discord are kept.
         lib = movies.load()
         t = time.time()
+        if not getattr(self, "_cards_redrawn", False):
+            self._cards_redrawn = True
+            await self.redraw_open_cards(lib)
         for e in lib["history"]:
             if e.get("rate_at") and not e.get("prompt") and t >= e["rate_at"]:
                 await self.post_prompt(e, lib)

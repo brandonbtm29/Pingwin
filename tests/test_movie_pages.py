@@ -8,6 +8,7 @@ from pathlib import Path
 from aiohttp.test_utils import TestClient, TestServer
 from test_remote import ORIGIN, PUBLIC, data, fake_bot, remote  # noqa: F401  (data is an autouse fixture)
 
+from pingwin import movies
 from pingwin.dashboard.auth import SESSION_COOKIE, Sessions
 from pingwin.dashboard.server import SESSIONS, create_app
 
@@ -310,6 +311,8 @@ def test_guests_without_discord_and_the_reviews_download(tmp_path, data):  # noq
         got = (await (await client.get("/api/movies", headers=admin)).json())["history"][0]["ratings"]
         mine = [x for x in got if x["key"] == "name:mrs. smith"]
         assert len(mine) == 1 and mine[0]["who"] == "Mrs. Smith" and not mine[0]["discord"]
+        saved = movies.load()["history"][0]["ratings"]["name:mrs. smith"]
+        assert (saved["by"], saved["by_name"]) == ("42", "Riley")  # who entered it for her
         # Combine the guest with Sam: both count as one name.
         r = await client.post(
             "/api/movies/admin",

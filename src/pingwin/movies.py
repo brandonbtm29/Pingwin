@@ -465,7 +465,11 @@ def add_rating(
     answered_from: str | None = None,
     ask_for: str | None = None,
     ask_for_name: str = "",
+    by: str | None = None,
+    by_name: str = "",
 ) -> None:
+    """Save rater `key`'s rating. `by` is the member who entered it for them (a guest, or someone watching
+    with them), when that isn't the rater themselves."""
     entry.setdefault("ratings", {})[key] = {
         "name": name,
         "user_id": user_id,
@@ -479,6 +483,46 @@ def add_rating(
         "ask_for_name": ask_for_name if ask.strip() and ask_for else "",
         "at": time.time(),
     }
+    if by and by != key:
+        entry["ratings"][key].update(by=by, by_name=by_name)
+
+
+def guest_name(text: str) -> str:
+    """A guest's name as typed, tidied (one line, at most 40 characters). Raises ValueError when it can't be a
+    name. Their ratings are saved under 'name:<name>', like ratings imported by name, so People can group them."""
+    name = re.sub(r"\s+", " ", str(text or "")).strip()[:40]
+    if len(name) < 2 or name.startswith("@"):
+        raise ValueError("Type the guest's name.")
+    return name
+
+
+def guest_key(name: str) -> str:
+    return f"name:{name.casefold()}"
+
+
+def entered_for_problem(entry: dict[str, Any], key: str, by: str) -> str:
+    """Why member `by` can't enter or change rater `key`'s rating ("" if they can): the rating is someone's own,
+    or someone else entered it for them. Mods aren't held to this."""
+    r = entry.get("ratings", {}).get(key)
+    if not r or key == by or r.get("by") == by:
+        return ""
+    if r.get("by"):
+        return f"{r.get('by_name') or 'someone else'} already entered a rating for them"
+    return "they already have a rating for this one; they can change it with Rate it"
+
+
+def recent_guests(lib: dict[str, Any], names: dict[str, str], limit: int = 24) -> list[tuple[str, str]]:
+    """Guests who rated before (by name, not linked to a member under People), newest first: (key, name)."""
+    people = lib.get("people", {})
+    newest: dict[str, tuple[float, str]] = {}
+    for e in lib["history"]:
+        for k, r in e.get("ratings", {}).items():
+            if k.startswith("name:") and not str(people.get(k) or "").startswith("@"):
+                at = float(r.get("at") or 0)
+                if k not in newest or at >= newest[k][0]:
+                    newest[k] = (at, r.get("name") or k[5:])
+    keys = sorted(newest, key=lambda k: -newest[k][0])[:limit]
+    return [(k, names.get(k) or newest[k][1]) for k in keys]
 
 
 DONE_MARKS = ("✅", "✔️", "✔", "☑️", "☑")

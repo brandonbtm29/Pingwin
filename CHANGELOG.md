@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.47.0 (2026-12-07)
+- **Rate for someone else.** The Rate it post has a second button, **Rate for someone else**, for whoever's
+  watching with you: a member who isn't rating themselves, a guest who rated before, or someone not in the
+  Discord (type their name). Same form, saved as theirs; guests are saved under their name like the movie pages'
+  guest reviews. The post shows *via* whoever entered it. You can change what you entered, not someone's own
+  rating or one someone else entered for them (movie mods can).
+- The movie pages remember which admin entered a review for a member or guest.
+- Open Rate it posts are redrawn once when Pingwin starts, so posts from before an update get its new buttons.
+- **Attendance:** an empty voice channel only ends an event once someone has stayed long enough to count. Before,
+  someone looking in for a few seconds at the start meant the event ended 15 minutes later, before the others
+  arrived.
+
 ## 0.46.1 (2026-12-02)
 - **Attendance: recaps and payouts can each have their own channel.** *Post recaps in* (for example the mod log)
   takes the recap; empty means the check-in channel, as before. The new *Post payouts in* (for example the channel

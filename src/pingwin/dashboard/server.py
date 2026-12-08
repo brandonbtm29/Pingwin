@@ -1749,6 +1749,8 @@ async def post_movie_review(request: web.Request) -> web.Response:
         ask=ask,
         ask_for=ask_for if ask_for_name else None,
         ask_for_name=ask_for_name,
+        by=str(viewer.user_id) if viewer.user_id else None,  # kept only when it's for someone else
+        by_name=viewer.name,
     )
     if old:
         e["ratings"][key]["at"] = old.get("at", time.time())  # keep its place in the question chain

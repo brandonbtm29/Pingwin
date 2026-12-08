@@ -349,3 +349,68 @@ def test_recaps_and_payouts_go_to_their_own_channels(tmp_path, monkeypatch):
 
     asyncio.run(go2())
     assert len(sent[1]) == 1 and sent[2] == [] and sent[3] == []
+
+
+def test_a_quick_early_visit_doesnt_end_the_event(tmp_path, monkeypatch):
+    """Like FFF on 2026-12-04: someone looked in for 26 seconds at the start and left; 15 minutes later the event
+    ended with nobody counted, before anyone else arrived. Now only someone who stayed long enough starts that."""
+    from types import SimpleNamespace
+
+    import discord
+
+    from pingwin import store
+
+    s = {"started_at": 0.0, "seconds": {"1": 26}, "open": {}}
+    assert not att.someone_counted(s, 30, 20 * 60)
+    assert att.someone_counted({**s, "seconds": {"1": 26, "2": 700}}, 30, 20 * 60)  # half the time so far counts
+    assert att.someone_counted({**s, "open": {"3": 0.0}}, 30, 20 * 60)  # still there
+
+    monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
+    clock = {"t": 1_800_000_000.0}
+    monkeypatch.setattr(att.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(att.discord.utils, "utcnow", lambda: datetime.fromtimestamp(clock["t"], tz=UTC))
+    room = SimpleNamespace(voice_states={7: None})
+    event = SimpleNamespace(
+        id=1,
+        name="FFF",
+        description="",
+        start_time=datetime.fromtimestamp(clock["t"], tz=UTC),
+        end_time=None,
+        status=discord.EventStatus.active,
+        entity_type=discord.EntityType.voice,
+        channel_id=10,
+        creator_id=7,
+    )
+    guild = SimpleNamespace(id=99, scheduled_events=[event], get_channel={10: room}.get, get_member=lambda uid: None)
+    cfg = parse_config({"attendance": {"enabled": True, "amount": 10}}, require_token=False)
+    bot = SimpleNamespace(
+        features=SimpleNamespace(attendance=cfg.features.attendance, secret=lambda name: ""),
+        is_active=True,
+        home_guild=guild,
+        text_channel=lambda cid: None,
+        loop=None,
+        get_cog=lambda name: None,
+    )
+
+    async def go():
+        cog = att.Attendance.__new__(att.Attendance)
+        cog.bot, cog.http = bot, None
+
+        async def tick(seconds, *here):
+            clock["t"] += seconds
+            room.voice_states = dict.fromkeys(here)
+            await att.Attendance.check.coro(cog)
+            return next(iter(store.load(att.STATE)["sessions"].values()))
+
+        await tick(0, 7)  # in for a moment at the start
+        await tick(26)  # gone
+        s = await tick(20 * 60)  # 20 minutes of nobody: still open
+        assert not s["finalized"]
+        s = await tick(60, 7, 8)  # the others arrive
+        s = await tick(40 * 60)  # and stay for the movie
+        s = await tick(60)  # then everyone leaves
+        assert not s["finalized"]
+        s = await tick(16 * 60)  # 15 minutes after they've all gone: over
+        assert s["finalized"] and s["attendees"] == ["7", "8"]
+
+    asyncio.run(go())

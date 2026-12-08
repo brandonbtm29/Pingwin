@@ -12,7 +12,7 @@ from ... import movies, voicerate
 if TYPE_CHECKING:
     pass
 from .common import GOLD, log
-from .views import RateButton, StarterButton
+from .views import RateButton, RateForButton, StarterButton
 
 
 class RatingsMixin:
@@ -39,6 +39,7 @@ class RatingsMixin:
         avg = movies.ratings_avg(entry)
         lines = [
             f"**{names.get(k) or r['name']}**: {r['score']:g}/10"
+            + (f" · *via {names.get(r['by']) or r.get('by_name') or 'someone'}*" if r.get("by") else "")
             for k, r in rs
             if isinstance(r.get("score"), (int, float))
         ]
@@ -94,9 +95,10 @@ class RatingsMixin:
             entry["starter"]["ping"] = await self._ping_starter(entry, lib)
 
     def _prompt_view(self, entry: dict[str, Any]) -> discord.ui.View:
-        """Rate it, plus "Pick who starts" until someone's picked or has rated."""
+        """Rate it and Rate for someone else, plus "Pick who starts" until someone's picked or has rated."""
         view = discord.ui.View(timeout=None)
         view.add_item(RateButton(entry["id"]))
+        view.add_item(RateForButton(entry["id"]))
         if not entry.get("starter") and not entry.get("ratings"):
             view.add_item(StarterButton(entry["id"]))
         return view
@@ -170,6 +172,15 @@ class RatingsMixin:
             )
         except discord.HTTPException:
             pass
+
+    async def redraw_open_cards(self, lib: dict[str, Any]) -> None:
+        """Redraw the Rate it posts that are still open, once after Pingwin starts (or takes over), so posts made
+        by an older version get today's buttons."""
+        t = time.time()
+        for e in lib["history"]:
+            p = e.get("prompt") or {}
+            if p.get("message") and not p.get("closed") and t < p.get("closes", 0):
+                await self.refresh_prompt(e, lib)
 
     # ---------------------------------------------------------- the question game
     async def after_rating(self, hid: str, key: str, old: dict[str, Any] | None) -> None:

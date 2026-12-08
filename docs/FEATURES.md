@@ -133,7 +133,7 @@ stay where everyone already checks them.
   button. Optionally it needs a 4-letter code that the host announces; the host gets it with
   `/pingwin attendance code`.
 - **When it ends** (the host ends it, its end time passes, or everyone has left the voice channel for 15
-  minutes), Pingwin adds the reward in UnbelievaBoat (plus an optional host bonus) and posts a recap.
+  minutes, once someone has stayed long enough to count), Pingwin adds the reward in UnbelievaBoat (plus an optional host bonus) and posts a recap.
 - **Where things go**: check-in buttons go in *Post check-in buttons in* (everyone attending needs to see it).
   Recaps (who came, what they got, payouts that failed) go in *Post recaps in*, such as your mod log, or the
   check-in channel if that's empty. *Post payouts in* gets one message each time Pingwin adds Frumples or takes
@@ -369,6 +369,14 @@ movie finishes (showtime + its runtime), posts a **Rate it** button in the serie
 gives a score out of 10 and a comment; rating again changes yours. The message keeps a live average next
 to IMDb's, and closes after *Ratings stay open for* hours (48 by default). Missed the button? Use
 `/pingwin movie rate`.
+
+**Rate for someone else:** the post's **Rate for someone else** button is for whoever's watching with you.
+Pick someone in the server who isn't rating themselves, a guest who rated before, or **Someone not in the
+Discord** (type their name). You get the same form, for them: their score, comment, the question waiting for
+them and their own question. It's saved as theirs (a guest's under their name, like the movie pages' guest
+reviews, so the same name keeps their ratings together), and the post shows *via* you next to it. You can
+change a rating you entered for someone, but not one they entered themselves or that someone else entered for
+them (movie mods can). A member can still change theirs later with their own Rate it.
 
 **Who goes first (optional):** a movie mod can pick who rates first on the night's "did it happen?" card
 (or on the movie pages), and until someone's picked or has rated, the Rate it post has a **Pick who starts**

@@ -235,7 +235,10 @@ def test_mods_pick_who_rates_first_when_confirming(monkeypatch):
         assert e["starter"] == {"uid": "7", "name": "Jo", "by": "Mod"}
         # The Rate it button goes up: Jo is pinged under it, and there's no "Pick who starts".
         await cog.post_prompt(e, lib)
-        assert [c.custom_id for c in ch.kw[-2]["view"].children] == [f"pingwin:rate:{e['id']}"]
+        assert [c.custom_id for c in ch.kw[-2]["view"].children] == [
+            f"pingwin:rate:{e['id']}",
+            f"pingwin:ratefor:{e['id']}",
+        ]
         assert ch.sent[-1].startswith("[movie_rate_starter]") and "target=<@7>" in ch.sent[-1]
         assert [u.id for u in ch.kw[-1]["allowed_mentions"].users] == [7]
         cog._save_prompt(e)
@@ -252,14 +255,18 @@ def test_anyone_picks_who_starts_from_the_rate_it_post(monkeypatch):
     async def go():
         cog, ch, hid = setup_night(monkeypatch)
         e = movies.load()["history"][0]
-        assert [type(c).__name__ for c in cog._prompt_view(e).children] == ["RateButton", "StarterButton"]
+        assert [type(c).__name__ for c in cog._prompt_view(e).children] == [
+            "RateButton",
+            "RateForButton",
+            "StarterButton",
+        ]
         assert cog.starter_problem(hid) == ""
         msg = await cog.pick_starter(hid, NS(id=7, display_name="Jo", bot=False), NS(display_name="Sam"))
         assert msg == "Pinged Jo to go first." and "target=<@7>" in ch.sent[-1]
         e = movies.load()["history"][0]
         assert e["starter"]["by"] == "Sam" and e["starter"]["ping"]
         mid, kw = ch.edits[-1]
-        assert mid == 500 and [type(c).__name__ for c in kw["view"].children] == ["RateButton"]
+        assert mid == 500 and [type(c).__name__ for c in kw["view"].children] == ["RateButton", "RateForButton"]
         assert kw["embed"].footer.text == "Jo goes first"
         assert "already picked" in cog.starter_problem(hid)
         assert "already picked" in await cog.pick_starter(hid, NS(id=8, display_name="Kim", bot=False), None)
@@ -273,6 +280,162 @@ def test_once_someone_rates_nobody_picks_a_starter(monkeypatch):
         await cog.after_rating(hid, "1", rate(hid, "1", "Sam"))
         assert "already started" in cog.starter_problem(hid)
         mid, kw = ch.edits[-1]
-        assert [type(c).__name__ for c in kw["view"].children] == ["RateButton"]
+        assert [type(c).__name__ for c in kw["view"].children] == ["RateButton", "RateForButton"]
+
+    asyncio.run(go())
+
+
+class Press:
+    """A button press, menu pick or form from someone: what Pingwin answered."""
+
+    def __init__(self, cog, uid=9, name="Maggie", guild=True):
+        self.user = NS(id=uid, display_name=name, name=name.lower(), bot=False)
+        self.guild = NS() if guild else None
+        self.client = NS(get_cog=lambda n: cog if n == "MovieNight" else None, is_active=True, persona=cog.bot.persona)
+        self.out = {}
+        self.response = NS(edit_message=self._edit, send_message=self._send, send_modal=self._modal)
+
+    async def _edit(self, **kw):
+        self.out["edit"] = kw
+
+    async def _send(self, content=None, **kw):
+        self.out["send"] = (content, kw)
+
+    async def _modal(self, modal):
+        self.out["modal"] = modal
+
+
+def test_guest_names_and_whose_rating_you_can_enter():
+    import pytest
+
+    assert movies.guest_name("  Grace   Hopper ") == "Grace Hopper" and movies.guest_key("Grace") == "name:grace"
+    for bad in ("G", "@grace", "   "):
+        with pytest.raises(ValueError):
+            movies.guest_name(bad)
+    e = {"ratings": {}}
+    movies.add_rating(e, "7", name="Jo", user_id="7", score=8, by="7", by_name="Jo")
+    assert "by" not in e["ratings"]["7"]  # her own
+    assert "they can change it" in movies.entered_for_problem(e, "7", "9")
+    assert movies.entered_for_problem(e, "7", "7") == "" and movies.entered_for_problem(e, "name:new", "9") == ""
+    movies.add_rating(e, "name:grace", name="Grace", score=7, by="9", by_name="Maggie")
+    assert (e["ratings"]["name:grace"]["by"], e["ratings"]["name:grace"]["by_name"]) == ("9", "Maggie")
+    assert movies.entered_for_problem(e, "name:grace", "9") == ""  # Maggie can change what she entered
+    assert movies.entered_for_problem(e, "name:grace", "5") == "Maggie already entered a rating for them"
+    lib = {
+        "history": [
+            {"ratings": {"name:grace": {"name": "Grace", "at": 100}, "name:bo": {"name": "Bo", "at": 50}}},
+            {"ratings": {"name:sam": {"name": "Sam", "at": 200}, "7": {"name": "Jo", "at": 300}}},
+        ],
+        "people": {"name:bo": "@5"},  # Bo is a member: not a guest
+    }
+    assert movies.recent_guests(lib, {"name:grace": "Grace H."}) == [("name:sam", "Sam"), ("name:grace", "Grace H.")]
+
+
+def test_rating_for_a_guest_from_the_rate_it_post(monkeypatch):
+    async def go():
+        cog, ch, hid = setup_night(monkeypatch)
+        saved = []
+
+        async def after(*a):
+            saved.append(a)
+
+        cog.after_rating = after
+        cog.is_movie_mod = lambda user: user.id == 1
+        # Maggie presses Rate for someone else and picks "Someone not in the Discord".
+        p = Press(cog)
+        await movienight.RateForButton(hid).callback(p)
+        text, kw = p.out["send"]
+        view = kw["view"]
+        assert kw["ephemeral"] and "Who are you rating for?" in text and view.guest is None  # no guests yet
+        p = Press(cog)
+        await view.new_guest(p)
+        name_form = p.out["modal"]
+        name_form.name._value = "  Grace "
+        p = Press(cog)
+        await name_form.on_submit(p)
+        assert "**Grace**" in p.out["edit"]["content"]
+        (button,) = view.children
+        assert button.label == "Rate for Grace"
+        p = Press(cog)
+        await button.callback(p)
+        form = p.out["modal"]
+        assert form.title == "Grace's rating: Arrival"
+        assert [c.text for c in form.children] == [
+            "Their score out of 10",
+            "What did they think?",
+            "Their question for someone",
+            "Who should answer it?",
+        ]
+        form.score._value, form.comment._value, form.ask._value = "7", "Wanted more Loomis lore", ""
+        p = Press(cog)
+        await form.on_submit(p)
+        assert p.out["send"][0] == "Saved **Grace**'s rating: **7/10**. ⭐"
+        r = rating(hid, "name:grace")
+        assert (r["name"], r["user_id"], r["score"], r["by"], r["by_name"]) == ("Grace", None, 7, "9", "Maggie")
+        assert saved[-1][:2] == (hid, "name:grace")
+        # The card says who entered it.
+        e = next(x for x in movies.load()["history"] if x["id"] == hid)
+        assert (
+            "**Grace**: 7/10 · *via Maggie*" in cog._prompt_embed(e, {"title": "Arrival"}, time.time() + 60).description
+        )
+        # Next time Grace is in the list. Someone else can't change what Maggie entered; a mod can.
+        p = Press(cog, uid=5, name="Sam")
+        await movienight.RateForButton(hid).callback(p)
+        view = p.out["send"][1]["view"]
+        assert [(o.label, o.value) for o in view.guest.options] == [("Grace", "name:grace")]
+        p = Press(cog, uid=5, name="Sam")
+        await movienight.views.open_rating_for(p, hid, "name:grace", "Grace", None)
+        assert p.out["send"][0] == "You can't rate for Grace: Maggie already entered a rating for them."
+        p = Press(cog, uid=1, name="Mod")
+        await movienight.views.open_rating_for(p, hid, "name:grace", "Grace", None)
+        assert isinstance(p.out["modal"], movienight.RateModal)
+
+    asyncio.run(go())
+
+
+def test_rating_for_a_member_watching_with_you(monkeypatch):
+    async def go():
+        cog, ch, hid = setup_night(monkeypatch)
+        cog.after_rating = lambda *a: asyncio.sleep(0)
+        cog.is_movie_mod = lambda user: False
+        rate(hid, "7", "Jo", score=9)
+        # Jo rated herself: nobody else can change it.
+        p = Press(cog)
+        await movienight.views.open_rating_for(p, hid, "7", "Jo", "7")
+        assert "they already have a rating" in p.out["send"][0]
+        # Kim hasn't: Maggie rates for her, and it's saved as Kim's (her own Rate it can change it later).
+        p = Press(cog)
+        await movienight.views.open_rating_for(p, hid, "8", "Kim", "8")
+        form = p.out["modal"]
+        form.score._value, form.comment._value, form.ask._value = "6.5", "", ""
+        p = Press(cog)
+        await form.on_submit(p)
+        r = rating(hid, "8")
+        assert (r["name"], r["user_id"], r["score"], r["by"]) == ("Kim", "8", 6.5, "9")
+        e = next(x for x in movies.load()["history"] if x["id"] == hid)
+        mine = movienight.RateModal(hid, {"title": "Arrival"}, e, "8")  # Kim's own form, filled in
+        assert mine.score.default == "6.5" and mine.title == "Rate Arrival"
+        # Ratings closed in the meantime: the form says so instead of saving.
+        lib = movies.load()
+        lib["history"][0]["prompt"]["closed"] = True
+        movies.save(lib)
+        p = Press(cog)
+        await form.on_submit(p)
+        assert p.out["send"][0] == "Ratings for this one have closed."
+
+    asyncio.run(go())
+
+
+def test_open_rate_it_posts_get_the_new_button_after_an_update(monkeypatch):
+    async def go():
+        cog, ch, hid = setup_night(monkeypatch)
+        lib = movies.load()
+        old = movies.new_entry(movies.upsert_movie(lib, {"title": "Brazil", "year": 1985}), "2026-10-26", "MMM")
+        old["prompt"] = {"channel": 1, "message": 400, "closes": time.time() + 60, "closed": True}
+        lib["history"].append(old)
+        movies.save(lib)
+        await cog.redraw_open_cards(movies.load())
+        ((mid, kw),) = ch.edits  # only the open one
+        assert mid == 500 and [type(c).__name__ for c in kw["view"].children][:2] == ["RateButton", "RateForButton"]
 
     asyncio.run(go())
