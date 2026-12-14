@@ -23,6 +23,7 @@ from .changes import ChangesMixin
 from .common import GENERAL, GOLD, STATE, _movie_label, _same_title, _yr, log, parse_from_date, parse_watch_date
 from .details import DetailsMixin
 from .nights import NightsMixin
+from .notices import NoticesMixin
 from .polls import PollsMixin
 from .queues import QueuesMixin
 from .ratings import RatingsMixin
@@ -35,6 +36,7 @@ class MovieNight(
     DetailsMixin,
     QueuesMixin,
     ChangesMixin,
+    NoticesMixin,
     NightsMixin,
     WeeksOffMixin,
     RatingsMixin,
@@ -660,6 +662,10 @@ class MovieNight(
             await self.watch_voice()
         except Exception:
             log.exception("Watching voice for movie nights failed")
+        try:
+            await self.expire_notices()
+        except Exception:
+            log.exception("Removing old watchlist posts failed")
         try:
             await self.run_auto_polls()
         except Exception:

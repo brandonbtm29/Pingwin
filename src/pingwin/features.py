@@ -249,6 +249,29 @@ SECTIONS: list[dict[str, Any]] = [
                 "for example #events. Blank = each series' own channel. Rate it buttons stay in the series' "
                 "channel, and polls go where *Polls go to* says.",
             ),
+            F(
+                "watchlist_posts",
+                "select",
+                "Watchlist additions",
+                "daily",
+                "A new message notifies people each time; an edited one doesn't.",
+                options=[
+                    ["daily", "One post per watchlist per day, updated as movies are added"],
+                    ["each", "A new post for every movie"],
+                    ["off", "Don't post them"],
+                ],
+                half=True,
+            ),
+            F(
+                "watchlist_posts_days",
+                "number",
+                "Remove watchlist posts after (days, 0 = keep)",
+                7,
+                "The watchlists stay on the movie pages and in /pingwin movie list.",
+                min=0,
+                max=90,
+                half=True,
+            ),
             # ---- voice check
             F(
                 "voice_check",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.49.0 (2026-12-13)
+- **Fewer watchlist notifications.** A day's additions to a watchlist share one post that Pingwin updates as
+  movies come in (grouped by who added them), instead of a new message, and a notification, for every movie.
+  *Watchlist additions* (Features → Movie night) can switch back to a post per movie, or turn them off.
+- **Watchlist posts are removed after a week**, or after *Remove watchlist posts after* days (0 keeps them).
+
 ## 0.48.0 (2026-12-07)
 - **Attendance: count people in another voice channel.** *Frumples by event* has a *Count people in* column: the
   voice channel people actually gather in, when the event lists another one (MMM and FFF list Streaming, but

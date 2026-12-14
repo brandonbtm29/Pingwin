@@ -221,6 +221,12 @@ was. A Discord poll that names a series (like "December 4th FFF") only counts fo
 show up in another series' reminder or night card. *Announcements go to* (like #events) gets franchise queue posts and new watchlist suggestions; blank =
 each series' channel. Rate it buttons always go to the series' channel.
 
+**Watchlist additions:** by default a day's additions to a watchlist share one post, which Pingwin updates as
+movies are added (who added what), so adding twenty movies sends one notification instead of twenty: an edited
+message doesn't notify anyone. *Watchlist additions* can instead post every movie on its own, or nothing.
+*Remove watchlist posts after* deletes those posts after that many days (7 by default; 0 keeps them); the
+watchlists themselves stay on the movie pages and in `/pingwin movie list`.
+
 **Poll types:** `/pingwin movie poll`'s `poll-type` (and *Poll type* in the dashboard's **Start a poll**) picks
 **Plurality** (one vote each: tap a movie, tap another to change it, or the same one to take it back; most votes
 wins), **Ranked** (below) or **Approval** (tap every movie you'd be happy to watch; most votes wins). The poll shows

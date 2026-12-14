@@ -322,17 +322,7 @@ class ChangesMixin:
                 return f"**{data['title']}** is already on the watchlist."
             noms.append(_new_nomination(data, by))
             store.save(STATE, state)
-            channel = self.announce_channel(s)
-            if channel:
-                try:
-                    await channel.send(
-                        self.bot.persona.say(
-                            "movie_nominated", title=data["title"], series=series_label(s), by=f"<@{by}>"
-                        ),
-                        allowed_mentions=discord.AllowedMentions.none(),
-                    )
-                except discord.HTTPException:
-                    pass
+            await self.announce_added(s, data["title"], by)
             return f"Added **{data['title']}** to the {s.name} watchlist."
         n = next((x for x in noms if x["id"] == data.get("id")), None)
         if kind == "remove":
