@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.49.1 (2026-12-15)
+- **Attendance counts the event's own voice channel too.** *Count people in* is now *Also count people in*:
+  Pingwin counts that channel and the event's own, and moving between the two keeps your time going. On
+  2026-12-14 the event was started and everyone moved to its own channel, so counting only the other one saw
+  nobody.
+
 ## 0.49.0 (2026-12-13)
 - **Fewer watchlist notifications.** A day's additions to a watchlist share one post that Pingwin updates as
   movies come in (grouped by who added them), instead of a new message, and a notification, for every movie.

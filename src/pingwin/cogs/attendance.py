@@ -110,6 +110,13 @@ def session_key(event_id: int, start: datetime) -> str:
     return f"{event_id}-{start.astimezone(UTC):%Y%m%d%H%M}"
 
 
+def rooms(session: dict[str, Any]) -> set[int]:
+    """The voice channels an event's attendance counts: its own, plus any chosen under *Count people in*."""
+    out = {session.get("channel_id"), *session.get("also", [])}
+    out.discard(None)
+    return out
+
+
 def voice_join(session: dict[str, Any], uid: str, now: float) -> None:
     session["open"].setdefault(uid, now)
 
@@ -242,13 +249,16 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
         now = time.time()
         changed = False
         for s in state.get("sessions", {}).values():
-            if s.get("finalized") or not s.get("channel_id"):
+            counted = rooms(s)
+            if s.get("finalized") or not counted:
                 continue
-            if s["channel_id"] == b:
+            was, now_in = b in counted, a in counted
+            if was and not now_in:
                 voice_leave(s, str(member.id), now)
                 changed = True
-            if s["channel_id"] == a:
-                voice_join(s, str(member.id), now)
+            if now_in:  # joined, or moved between two counted channels (their time keeps going)
+                if not was:
+                    voice_join(s, str(member.id), now)
                 s["last_voice"] = now
                 changed = True
         if changed:
@@ -331,7 +341,7 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
             if s.get("finalized"):
                 continue
             # Catch up on anything missed (e.g. while another PC was answering).
-            here = self._in_channel(guild, s.get("channel_id"))
+            here = set().union(*(self._in_channel(guild, c) for c in rooms(s)))
             for uid in list(s["open"]):
                 if uid not in here:
                     voice_leave(s, uid, now)
@@ -385,17 +395,20 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
     def _new_session(
         self, event: discord.ScheduledEvent, now: float, ends: datetime | None, room: int | None = None
     ) -> dict[str, Any]:
-        """A new attendance record. `room` is a voice channel to count people in instead of the event's own."""
+        """A new attendance record. `room` is a voice channel to count people in as well as the event's own: people
+        gather in one or the other (2026-12-07 Beanbag Chairs; 2026-12-14 the event's own, once it was started)."""
         kind = {discord.EntityType.voice: "voice", discord.EntityType.stage_instance: "stage"}.get(
             event.entity_type, "external"
         )
+        own = event.channel_id if kind != "external" else None
         if room:
             kind = "voice"
         s: dict[str, Any] = {
             "event_id": event.id,
             "name": event.name,
             "kind": kind,
-            "channel_id": room or (event.channel_id if kind != "external" else None),
+            "channel_id": own or room,
+            "also": [room] if room and own and room != own else [],
             "creator_id": str(event.creator_id) if event.creator_id else None,
             "started_at": now,
             "ends_at": ends.timestamp() if ends else None,

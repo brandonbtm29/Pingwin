@@ -436,7 +436,8 @@ def test_counting_people_in_another_voice_channel(tmp_path, monkeypatch):
     clock = {"t": 1_800_000_000.0}
     monkeypatch.setattr(att.time, "time", lambda: clock["t"])
     monkeypatch.setattr(att.discord.utils, "utcnow", lambda: datetime.fromtimestamp(clock["t"], tz=UTC))
-    streaming, beanbags = SimpleNamespace(voice_states={}), SimpleNamespace(voice_states={7: None, 8: None})
+    # 2026-12-14: the event was started, and people moved to its own channel. Both count.
+    streaming, beanbags = SimpleNamespace(voice_states={9: None}), SimpleNamespace(voice_states={7: None, 8: None})
     event = SimpleNamespace(
         id=1,
         name="MMM",
@@ -464,11 +465,29 @@ def test_counting_people_in_another_voice_channel(tmp_path, monkeypatch):
         cog = att.Attendance.__new__(att.Attendance)
         cog.bot, cog.http = bot, None
         await att.Attendance.check.coro(cog)
-        clock["t"] += 40 * 60
+        (s,) = store.load(att.STATE)["sessions"].values()
+        assert (s["channel_id"], s["also"]) == (10, [11]) and att.rooms(s) == {10, 11}
+        assert sorted(s["open"]) == ["7", "8", "9"]
+
+        # 7 moves from Beanbag Chairs to the event's channel: still there, time keeps going.
+        def move(uid, a, b):
+            return (SimpleNamespace(id=uid, bot=False), SimpleNamespace(channel=a), SimpleNamespace(channel=b))
+
+        clock["t"] += 10 * 60
+        await cog.on_voice_state_update(*move(7, SimpleNamespace(id=11), SimpleNamespace(id=10)))
+        (s,) = store.load(att.STATE)["sessions"].values()
+        assert "7" in s["open"] and "7" not in s["seconds"]
+        # 8 goes to another voice channel altogether: that's leaving.
+        await cog.on_voice_state_update(*move(8, SimpleNamespace(id=11), SimpleNamespace(id=12)))
+        beanbags.voice_states, streaming.voice_states = {}, {7: None, 9: None}
+        (s,) = store.load(att.STATE)["sessions"].values()
+        assert "8" not in s["open"] and s["seconds"]["8"] == 600
+
+        clock["t"] += 30 * 60
         event.status = discord.EventStatus.completed
         await att.Attendance.check.coro(cog)
         (s,) = store.load(att.STATE)["sessions"].values()
-        assert s["channel_id"] == 11 and s["finalized"] and s["attendees"] == ["7", "8"]
+        assert s["finalized"] and s["attendees"] == ["7", "9"]  # 8 left after 10 minutes
 
     asyncio.run(go())
 

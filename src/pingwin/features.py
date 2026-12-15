@@ -690,13 +690,13 @@ SECTIONS: list[dict[str, Any]] = [
                 [],
                 "An event uses the first row whose keywords are in its name as whole words (any case; game also "
                 "matches Games), like the event reminders' roles. The description only counts when no row matches "
-                "the name. 0 = don't take attendance at those events. Count people in: the voice channel people "
-                "actually watch in, when the event lists another one (empty = the event's own).",
+                "the name. 0 = don't take attendance at those events. Also count people in: another voice channel "
+                "people gather in; Pingwin counts it and the event's own (empty = just the event's own).",
                 add_label="+ Add events",
                 columns=[
                     {"key": "keywords", "type": "tags", "label": "Event name has (comma separated)"},
                     {"key": "amount", "type": "number", "label": "Frumples (0 = skip)"},
-                    {"key": "voice", "type": "voice", "label": "Count people in"},
+                    {"key": "voice", "type": "voice", "label": "Also count people in"},
                 ],
             ),
             F(
