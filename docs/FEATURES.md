@@ -143,8 +143,9 @@ stay where everyone already checks them.
   roles. An event uses the first row whose keywords are in its name (whole words, any case); the description only
   counts when no row matches the name. A row with 0 means Pingwin doesn't take attendance at those events (no
   button, no recap). *Events that match no row* get the usual *Frumples per event attended*, or are skipped.
-  **Also count people in** adds a voice channel people gather in besides the event's own (or for an in-person
-  event); Pingwin counts both, and moving between them keeps your time going. Empty means just the event's own.
+  **Also count people in** is a list of voice channels to tick: the ones people gather in besides the event's
+  own (or for an in-person event). Pingwin counts all of them and the event's own, and moving between them keeps
+  your time going. Nothing ticked means just the event's own.
   Only the person who made an event (or someone with Manage Events) can change its location in Discord, so this
   is the way to cover it from the dashboard.
 

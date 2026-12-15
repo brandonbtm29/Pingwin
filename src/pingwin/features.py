@@ -690,13 +690,13 @@ SECTIONS: list[dict[str, Any]] = [
                 [],
                 "An event uses the first row whose keywords are in its name as whole words (any case; game also "
                 "matches Games), like the event reminders' roles. The description only counts when no row matches "
-                "the name. 0 = don't take attendance at those events. Also count people in: another voice channel "
-                "people gather in; Pingwin counts it and the event's own (empty = just the event's own).",
+                "the name. 0 = don't take attendance at those events. Also count people in: tick the voice channels "
+                "people gather in; Pingwin counts those and the event's own (none ticked = just the event's own).",
                 add_label="+ Add events",
                 columns=[
                     {"key": "keywords", "type": "tags", "label": "Event name has (comma separated)"},
                     {"key": "amount", "type": "number", "label": "Frumples (0 = skip)"},
-                    {"key": "voice", "type": "voice", "label": "Also count people in"},
+                    {"key": "voice", "type": "voices", "label": "Also count people in"},
                 ],
             ),
             F(
@@ -880,6 +880,8 @@ def _parse_value(section: dict, field: dict, raw: Any) -> Any:
                     if isinstance(v, str):
                         v = [p for p in (x.strip() for x in v.split(",")) if p]
                     row[col["key"]] = tuple(str(x).strip() for x in (v or []) if str(x).strip())
+                elif col["type"] == "voices":
+                    row[col["key"]] = _channel_ids(v)
                 elif col["type"] in ("channel", "voice"):
                     row[col["key"]] = _parse_value(section, {**field, "type": "channel", "default": None}, v)
                 elif col["type"] == "toggle":
@@ -942,6 +944,8 @@ class Features:
                             cv = getattr(r, col["key"])
                             if col["type"] == "tags":
                                 cv = ", ".join(cv)
+                            elif col["type"] == "voices":
+                                cv = [str(c) for c in _channel_ids(cv)]
                             elif col["type"] in ("channel", "voice"):
                                 cv = str(cv) if cv else ""
                             elif col["type"] == "toggle":
@@ -979,6 +983,17 @@ def parse_features(data: dict[str, Any]) -> Features:
     return features
 
 
+def _channel_ids(v: Any) -> tuple[int, ...]:
+    """Channel IDs from a list, a comma-separated string or a single ID (as saved before it was a list)."""
+    items = v if isinstance(v, (list, tuple)) else str(v or "").replace(",", " ").split()
+    out: list[int] = []
+    for x in items:
+        s = str(x).strip()
+        if s.isdigit() and int(s) > 0 and int(s) not in out:
+            out.append(int(s))
+    return tuple(out)
+
+
 def _row_number(section, field: dict[str, Any], col: dict[str, Any], v: Any) -> int:
     """A whole number of 0 or more in a table row; blank is 0."""
     text = "" if v is None else str(v).strip()
@@ -1012,6 +1027,8 @@ def to_toml_value(field: dict[str, Any], value: Any) -> Any:
                 v = item.get(col["key"], "")
                 if col["type"] == "tags":
                     v = [p.strip() for p in str(v).split(",") if p.strip()]
+                elif col["type"] == "voices":
+                    v = list(_channel_ids(v))
                 elif col["type"] in ("channel", "voice"):
                     v = int(v) if str(v or "").strip().isdigit() else 0
                 elif col["type"] == "toggle":

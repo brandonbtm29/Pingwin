@@ -183,7 +183,9 @@ def test_rewards_by_event_name():
 
     field = next(f for s in SECTIONS if s["key"] == "attendance" for f in s["fields"] if f["key"] == "rewards")
     rows = to_toml_value(field, [{"keywords": "Game Day, Tabletop", "amount": "25"}, {"keywords": "", "amount": ""}])
-    assert rows == [{"keywords": ["Game Day", "Tabletop"], "amount": 25, "voice": 0}]  # the empty row is dropped
+    assert rows == [{"keywords": ["Game Day", "Tabletop"], "amount": 25, "voice": []}]  # the empty row is dropped
+    ticked = to_toml_value(field, [{"keywords": "MMM", "amount": "10", "voice": ["11", "12", "11", ""]}])
+    assert ticked == [{"keywords": ["MMM"], "amount": 10, "voice": [11, 12]}]
     for bad in ("ten", "-5", "2.5"):
         with _pytest.raises(ConfigError):
             to_toml_value(field, [{"keywords": "MMM", "amount": bad}])
@@ -424,13 +426,20 @@ def test_counting_people_in_another_voice_channel(tmp_path, monkeypatch):
 
     from pingwin import store
 
-    raw = {"attendance": {"enabled": True, "rewards": [{"keywords": ["MMM", "FFF"], "amount": 10, "voice": "11"}]}}
+    # One channel, as saved before it was a list, still reads.
+    old = parse_config(
+        {"attendance": {"rewards": [{"keywords": ["MMM"], "amount": 10, "voice": 11}]}}, require_token=False
+    )
+    assert old.features.attendance.rewards[0].voice == (11,) and att.voice_for("MMM", "", old.features.attendance) == [
+        11
+    ]
+    raw = {"attendance": {"enabled": True, "rewards": [{"keywords": ["MMM", "FFF"], "amount": 10, "voice": [11, 13]}]}}
     cfg = parse_config(raw, require_token=False)
     a = cfg.features.attendance
-    assert a.rewards[0].voice == 11 and att.voice_for("MMM", "", a) == 11 and att.voice_for("Game Day", "", a) is None
-    assert cfg.features.as_json()["attendance"]["rewards"][0]["voice"] == "11"
+    assert att.voice_for("MMM", "", a) == [11, 13] and att.voice_for("Game Day", "", a) == []
+    assert cfg.features.as_json()["attendance"]["rewards"][0]["voice"] == ["11", "13"]
     empty = parse_config({"attendance": {"rewards": [{"keywords": ["MMM"], "amount": 10}]}}, require_token=False)
-    assert att.voice_for("MMM", "", empty.features.attendance) is None  # the event's own
+    assert att.voice_for("MMM", "", empty.features.attendance) == []  # just the event's own
 
     monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
     clock = {"t": 1_800_000_000.0}
@@ -449,8 +458,12 @@ def test_counting_people_in_another_voice_channel(tmp_path, monkeypatch):
         channel_id=10,
         creator_id=7,
     )
+    gamers = SimpleNamespace(voice_states={5: None})  # 13: ticked too, someone watching from there
     guild = SimpleNamespace(
-        id=99, scheduled_events=[event], get_channel={10: streaming, 11: beanbags}.get, get_member=lambda uid: None
+        id=99,
+        scheduled_events=[event],
+        get_channel={10: streaming, 11: beanbags, 13: gamers}.get,
+        get_member=lambda uid: None,
     )
     bot = SimpleNamespace(
         features=SimpleNamespace(attendance=a, secret=lambda name: ""),
@@ -461,17 +474,20 @@ def test_counting_people_in_another_voice_channel(tmp_path, monkeypatch):
         get_cog=lambda name: None,
     )
 
+    def move(uid, a, b):
+        return (SimpleNamespace(id=uid, bot=False), SimpleNamespace(channel=a), SimpleNamespace(channel=b))
+
     async def go():
         cog = att.Attendance.__new__(att.Attendance)
         cog.bot, cog.http = bot, None
         await att.Attendance.check.coro(cog)
         (s,) = store.load(att.STATE)["sessions"].values()
-        assert (s["channel_id"], s["also"]) == (10, [11]) and att.rooms(s) == {10, 11}
-        assert sorted(s["open"]) == ["7", "8", "9"]
+        assert (s["channel_id"], s["also"]) == (10, [11, 13]) and att.rooms(s) == {10, 11, 13}
+        assert sorted(s["open"]) == ["5", "7", "8", "9"]
+        gamers.voice_states = {}
+        await cog.on_voice_state_update(*move(5, SimpleNamespace(id=13), None))  # leaves straight away
 
         # 7 moves from Beanbag Chairs to the event's channel: still there, time keeps going.
-        def move(uid, a, b):
-            return (SimpleNamespace(id=uid, bot=False), SimpleNamespace(channel=a), SimpleNamespace(channel=b))
 
         clock["t"] += 10 * 60
         await cog.on_voice_state_update(*move(7, SimpleNamespace(id=11), SimpleNamespace(id=10)))
@@ -538,3 +554,25 @@ def test_two_changes_at_once_dont_pay_or_take_back_twice(tmp_path, monkeypatch):
         assert moved == [("8", 10), ("8", -10)]
 
     asyncio.run(go())
+
+
+def test_an_in_person_event_with_voice_channels_ticked():
+    from types import SimpleNamespace
+
+    import discord
+
+    event = SimpleNamespace(
+        id=1,
+        name="Game Day",
+        entity_type=discord.EntityType.external,
+        channel_id=None,
+        creator_id=7,
+        start_time=datetime.fromtimestamp(0, tz=UTC),
+    )
+    cog = att.Attendance.__new__(att.Attendance)
+    cfg = parse_config({"attendance": {"enabled": True}}, require_token=False)
+    cog.bot = SimpleNamespace(features=SimpleNamespace(attendance=cfg.features.attendance))
+    s = cog._new_session(event, 0.0, None, [11, 13, 11])
+    assert (s["kind"], s["channel_id"], s["also"]) == ("voice", 11, [13]) and att.rooms(s) == {11, 13}
+    s = cog._new_session(event, 0.0, None, [])
+    assert (s["kind"], s["channel_id"], att.rooms(s)) == ("external", None, set())

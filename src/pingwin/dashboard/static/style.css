@@ -686,6 +686,10 @@ nav.tabs:not(.pills) button { white-space: nowrap; flex: none; }
 .q-btns .btn.icon { padding: 2px 6px; font-size: .8rem; }
 #d-queue textarea { width: 100%; font-family: inherit; }
 .rows-table .cell-check { width: auto; margin: 0 auto; display: block; }
+.rows-table .multi-pick summary { cursor: pointer; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 6px; min-width: 12rem; }
+.rows-table .multi-pick .picks { display: flex; flex-direction: column; gap: .2rem; padding: .4rem .25rem; }
+.rows-table .multi-pick .pick { display: flex; align-items: center; gap: .35rem; font-size: .9rem; white-space: nowrap; }
+.rows-table .multi-pick .pick input { width: auto; }
 
 /* title suggestions */
 .ac-wrap { position: relative; flex: 1 1 260px; min-width: 0; }

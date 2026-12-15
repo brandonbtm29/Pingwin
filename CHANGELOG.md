@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.50.0 (2026-12-15)
+- **Attendance: tick any number of voice channels to watch.** *Also count people in* (Frumples by event) is now a
+  list: Pingwin counts every channel ticked plus the event's own, and moving between them keeps your time going.
+  A single channel saved before still works.
+- Dashboard tables can have a voice-channel list column.
+
 ## 0.49.1 (2026-12-15)
 - **Attendance counts the event's own voice channel too.** *Count people in* is now *Also count people in*:
   Pingwin counts that channel and the event's own, and moving between the two keeps your time going. On

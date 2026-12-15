@@ -700,6 +700,28 @@ function voiceOptions(current) {
   return opts;
 }
 
+// A list of voice channels to tick, for "voices" table columns. Its value is a list of channel IDs.
+function voicesPicker(col, current, set) {
+  const chosen = new Set((Array.isArray(current) ? current : String(current || "").split(/[\s,]+/)).filter(Boolean).map(String));
+  const rooms = [...(state?.voice_channels || [])];
+  for (const id of chosen) if (!rooms.some((c) => c.id === id)) rooms.push({ id, name: `Voice channel ${id} (Pingwin can't see it)`, category: "" });
+  const summary = el("summary", {});
+  const label = () => {
+    const names = rooms.filter((c) => chosen.has(c.id)).map((c) => "🔊 " + c.name);
+    summary.textContent = names.length ? names.join(", ") : "Only the event's own";
+  };
+  const boxes = rooms.map((c) => el("label", { class: "pick" },
+    el("input", { type: "checkbox", checked: chosen.has(c.id), onchange: (e) => {
+      if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id);
+      label();
+      set(rooms.filter((r) => chosen.has(r.id)).map((r) => r.id));
+    } }),
+    ` 🔊 ${c.name}${c.category ? "  ·  " + c.category : ""}`));
+  label();
+  return el("details", { class: "multi-pick", "aria-label": col.label }, summary,
+    rooms.length ? el("div", { class: "picks" }, boxes) : el("div", { class: "hint" }, "No voice channels Pingwin can see."));
+}
+
 function roleOptions(current) {
   // Bot roles, @everyone and time zone roles are never the right answer in a feature's role setting.
   const tz = new Set((state?.config?.roles?.menus || []).filter((m) => m.timezone).flatMap((m) => m.roles.map((r) => r.name.toLowerCase())));
@@ -783,6 +805,7 @@ function rowsInput(field, rows, onChange) {
         if (col.type === "role") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, roleOptions(row[col.key])); inp.value = row[col.key] || ""; }
         else if (col.type === "channel") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, channelOptions(row[col.key])); inp.value = row[col.key] || ""; }
         else if (col.type === "voice") { inp = el("select", { "aria-label": col.label, onchange: (e) => set(e.target.value) }, voiceOptions(row[col.key])); inp.value = row[col.key] || ""; }
+        else if (col.type === "voices") inp = voicesPicker(col, row[col.key], set);
         else if (col.type === "toggle") inp = el("input", { type: "checkbox", class: "cell-check", checked: !!row[col.key], "aria-label": col.label, onchange: (e) => set(e.target.checked) });
         else if (col.type === "number") inp = el("input", { type: "number", min: "0", step: "1", value: row[col.key] ?? "", "aria-label": col.label, oninput: (e) => set(e.target.value) });
         else inp = el("input", { value: row[col.key] || "", "aria-label": col.label, oninput: (e) => set(e.target.value) });
@@ -795,7 +818,7 @@ function rowsInput(field, rows, onChange) {
       el("div", { class: "table-wrap" }, el("table", { class: "rows-table" },
         el("thead", {}, el("tr", {}, field.columns.map((c) => el("th", {}, c.label)), el("th", {}))),
         el("tbody", {}, body.length ? body : el("tr", { class: "rows-empty" }, el("td", { colspan: String(field.columns.length + 1) }, field.empty || "None yet."))))),
-      el("div", { class: "row-actions" }, el("button", { class: "btn", onclick: () => { rows.push(Object.fromEntries(field.columns.map((c) => [c.key, c.type === "toggle" ? false : ""]))); onChange(rows); draw(); } }, field.add_label || "+ Add row")),
+      el("div", { class: "row-actions" }, el("button", { class: "btn", onclick: () => { rows.push(Object.fromEntries(field.columns.map((c) => [c.key, c.type === "toggle" ? false : c.type === "voices" ? [] : ""]))); onChange(rows); draw(); } }, field.add_label || "+ Add row")),
       field.help ? el("span", { class: "hint" }, field.help) : null,
     );
   };
