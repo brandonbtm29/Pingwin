@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.51.0 (2026-12-18)
+- **A cleaner status channel: one line per PC.** The status message is one line saying which PC is answering.
+  Every other PC keeps one line of its own: *🛟 on standby* while it checks in, and *⚠️ hasn't checked in
+  since…* when it stops, edited in place instead of a new alert message for every outage. Pingwin tidies away
+  the old alert messages, duplicate lines, and the answering PC's own line.
+
 ## 0.50.0 (2026-12-15)
 - **Attendance: tick any number of voice channels to watch.** *Also count people in* (Frumples by event) is now a
   list: Pingwin counts every channel ticked plus the event's own, and moving between them keeps your time going.

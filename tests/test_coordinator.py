@@ -185,9 +185,12 @@ def test_simultaneous_start_converges_to_one(world):
     assert len(status(channel)) == 1
 
 
-def test_backups_check_in_and_quiet_ones_raise_one_alert(world, monkeypatch):
-    from pingwin import failover
+def entries(channel):
+    """Each PC's line in the status channel (not the status message itself)."""
+    return [m for m in channel.messages if failover.parse_tagged(m.content, failover._CHECKIN_LINE)]
 
+
+def test_each_pc_keeps_one_line_that_says_when_it_goes_quiet(world, monkeypatch):
     clock, channel, main, backup = world
     start = clock.now
     monkeypatch.setattr(failover.time, "monotonic", lambda: (clock.now - start).total_seconds() + 1000)
@@ -200,17 +203,50 @@ def test_backups_check_in_and_quiet_ones_raise_one_alert(world, monkeypatch):
 
     async def go():
         await run(1, [main, backup])
-        checkins = [m for m in channel.messages if m.content.startswith(failover.CHECKIN_HEADER)]
-        assert len(checkins) == 1 and "FRIEND-PC" in checkins[0].content
-        await run(40, [main, backup])  # still checking in: no alert
-        assert main.checkins and not any(m.content.startswith(failover.ALERT_HEADER) for m in channel.messages)
-        await run(80, [main])  # the backup PC goes quiet
-        alerts = [m for m in channel.messages if m.content.startswith(failover.ALERT_HEADER)]
-        assert len(alerts) == 1 and "FRIEND-PC" in alerts[0].content and main.quiet == ["FRIEND-PC"]
+        (line,) = entries(channel)
+        assert line.content.startswith("🛟 **FRIEND-PC** (backup #1) is on standby")
+        assert status(channel)[0].content.startswith("🐧 **Pingwin status**: **BTM-NOVA** (main PC) is answering")
+        await run(40, [main, backup])  # still checking in
+        assert main.checkins and main.quiet == [] and len(channel.messages) == 2
+        checked_in = failover.last_checkin(line)
+        await run(80, [main])  # the backup PC goes quiet: its own line says so
+        (line,) = entries(channel)
+        assert line.content.startswith("⚠️ **FRIEND-PC** (backup #1) hasn't checked in since")
+        assert failover.last_checkin(line) == checked_in  # editing it didn't count as a check-in
+        assert main.quiet == ["FRIEND-PC"] and len(channel.messages) == 2
         backup._checked_in = None  # it comes back (restarted)
         await run(10, [main, backup])
-        alerts = [m for m in channel.messages if m.content.startswith(failover.ALERT_HEADER)]
-        assert len(alerts) == 1 and "✅" in alerts[0].content and main.quiet == []
+        (line,) = entries(channel)
+        assert line.content.startswith("🛟 **FRIEND-PC**") and main.quiet == []
+        await run(120, [main])  # a second outage: the same line again, no new messages
+        assert entries(channel)[0].content.startswith("⚠️") and len(channel.messages) == 2
+
+    asyncio.run(go())
+
+
+def test_old_alerts_and_duplicate_lines_are_tidied_away(world, monkeypatch):
+    """Before 0.51 every outage added an alert message, and a PC that had been on standby left its own line."""
+    clock, channel, main, backup = world
+    start = clock.now
+    monkeypatch.setattr(failover.time, "monotonic", lambda: (clock.now - start).total_seconds() + 1000)
+
+    def old_line(pc):
+        return f'{failover.CHECKIN_HEADER}\n**{pc}** is on standby and ready to take over.\n-# backup:{{"node":"{pc}"}}'
+
+    async def go():
+        await channel.send(old_line("FRIEND-PC"))  # an older duplicate
+        for _ in range(3):
+            await channel.send(
+                f'{failover.ALERT_HEADER}\n✅ **FRIEND-PC** checked in again.\n-# alert:{{"node":"FRIEND-PC"}}'
+            )
+        await channel.send(old_line("BTM-NOVA"))  # main's own line from when it was on standby
+        await channel.send(old_line("FRIEND-PC"))
+        await main.tick()
+        assert len(channel.messages) == 2  # the status message and FRIEND-PC's newest line
+        (line,) = entries(channel)
+        assert "FRIEND-PC" in line.content
+        await backup.tick()  # the backup's next check-in rewrites its line the new way
+        assert entries(channel)[0].content.startswith("🛟 **FRIEND-PC** (backup #1)") and len(channel.messages) == 2
 
     asyncio.run(go())
 
@@ -278,37 +314,6 @@ def test_main_takes_over_at_once_from_a_quiet_backup(world):
     run(backup.tick())  # ...and then the backup stops too
     clock.advance(30)
     assert ticks_until_active(clock, main) == 150 < WARMUP_SECONDS  # 120 s of silence, not the 3-minute warm-up
-
-
-def test_second_outage_raises_a_new_alert(world):
-    clock, channel, main, backup = world
-
-    async def go(minutes, pcs):
-        for _ in range(int(minutes * 2)):
-            for pc in pcs:
-                await pc.tick()
-            clock.advance(30)
-
-    def alerts():
-        return [m for m in channel.messages if m.content.startswith(failover.ALERT_HEADER)]
-
-    async def scenario():
-        await go(41, [main, backup])
-        await go(80, [main])  # first outage: alert
-        assert len(alerts()) == 1 and "✅" not in alerts()[0].content
-        backup._checked_in = None
-        await go(10, [main, backup])  # back: alert edited to OK
-        assert len(alerts()) == 1 and "✅" in alerts()[0].content
-        await go(120, [main])  # second outage, 2 hours: a new alert
-        assert main.quiet == ["FRIEND-PC"]
-        assert len(alerts()) == 2 and "✅" in alerts()[0].content and "✅" not in alerts()[1].content
-        await go(60, [main])  # still out: no repeat
-        assert len(alerts()) == 2
-        backup._checked_in = None
-        await go(10, [main, backup])  # back again
-        assert len(alerts()) == 2 and all("✅" in a.content for a in alerts())
-
-    asyncio.run(scenario())
 
 
 def test_main_takes_back_as_soon_as_syncthing_catches_up(world):

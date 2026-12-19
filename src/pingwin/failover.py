@@ -4,8 +4,12 @@ Every PC connects to Discord, but only the *active* one answers buttons and
 commands. The others wait on *standby* and stay quiet.
 
 The active PC checks in by editing a status message in a mod-only channel
-(the "lease"). If check-ins stop for `takeover_after_seconds` (PC off,
-internet down, crashed), the next PC in `[failover] pcs` takes over. A PC
+(the "lease"). Every other listed PC has one line of its own in that channel too:
+standby PCs refresh theirs every 30 minutes, and the active PC marks a PC's line
+when it stops checking in. So the channel holds one entry per PC.
+
+If check-ins stop for `takeover_after_seconds` (PC off, internet down,
+crashed), the next PC in `[failover] pcs` takes over. A PC
 earlier in that list takes the job back as soon as SyncThing says its copy of
 the shared folder has caught up with what the backup wrote (see
 files_caught_up), and the backup steps aside the moment it sees that.
@@ -41,11 +45,11 @@ HEADER = "🐧 **Pingwin status**"
 _LEASE_LINE = re.compile(r"^-# lease:(\{.*\})\s*$", re.MULTILINE)
 HISTORY_SCAN = 50
 
-# Standby PCs check in every 30 minutes with their own message, so admins can see the backups are alive.
-CHECKIN_HEADER = "🛟 **Pingwin backup check-in**"
+# Each PC other than the answering one has one line (its "entry"): standby PCs refresh theirs every 30 minutes, so
+# admins can see the backups are alive, and the answering PC marks one that goes quiet. Found by the tag line.
+CHECKIN_HEADER = "🛟 **Pingwin backup check-in**"  # how entries started before 0.51
 _CHECKIN_LINE = re.compile(r"^-# backup:(\{.*\})\s*$", re.MULTILINE)
-ALERT_HEADER = "⚠️ **Pingwin backup alert**"
-_ALERT_LINE = re.compile(r"^-# alert:(\{.*\})\s*$", re.MULTILINE)
+ALERT_HEADER = "⚠️ **Pingwin backup alert**"  # separate alert messages, before 0.51: tidied away
 CHECKIN_EVERY = 30 * 60
 QUIET_AFTER = 65 * 60  # two missed check-ins (plus a little slack) before an alert
 # A PC that comes back (started, woke up, internet back) takes the job back from a lower-ranked PC that's still
@@ -70,10 +74,9 @@ class Lease:
 
 def render_lease(node: Node, role: str, active_since: datetime, now: datetime) -> str:
     payload = json.dumps({"node": node.name}, separators=(",", ":"))
-    return (
-        f"{HEADER}\n"
-        f"Answering from **{node.name}** ({role}) since <t:{int(active_since.timestamp())}:f>\n"
-        f"Last check-in <t:{int(now.timestamp())}:R>. If this stops updating, a backup PC takes over.\n"
+    return (  # starts with HEADER: that's how every version finds it
+        f"{HEADER}: **{node.name}** ({role}) is answering, since <t:{int(active_since.timestamp())}:f> · "
+        f"checked in <t:{int(now.timestamp())}:R>. If this stops updating, a backup takes over.\n"
         f"-# lease:{payload}"
     )
 
@@ -89,14 +92,51 @@ def parse_lease(content: str, renewed_at: datetime) -> Lease | None:
         return None
 
 
-def render_checkin(node: Node, version: str, now: datetime) -> str:
+def render_checkin(node: Node, version: str, now: datetime, role: str = "backup") -> str:
+    """A standby PC's entry, written by that PC every 30 minutes."""
     payload = json.dumps({"node": node.name}, separators=(",", ":"))
     return (
-        f"{CHECKIN_HEADER}\n"
-        f"**{node.name}** is on standby and ready to take over (Pingwin {version}).\n"
-        f"Last check-in <t:{int(now.timestamp())}:R>. It checks in every 30 minutes.\n"
+        f"🛟 **{node.name}** ({role}) is on standby, ready to take over · Pingwin {version} · "
+        f"checked in <t:{int(now.timestamp())}:R>\n"
         f"-# backup:{payload}"
     )
+
+
+def render_quiet(pc: str, role: str, last: datetime | None) -> str:
+    """A PC's entry once it stops checking in, written by the answering PC. Its last check-in is kept in the tag,
+    since editing the message changes its timestamp."""
+    data: dict[str, str] = {"node": pc, "quiet": "1"}
+    if last is not None:
+        data["last"] = last.isoformat()
+    since = f"since <t:{int(last.timestamp())}:R>" if last is not None else "lately"
+    return (
+        f"⚠️ **{pc}** ({role}) hasn't checked in {since}. If it's off or asleep, or Pingwin isn't running on it, "
+        "there's no backup right now.\n"
+        f"-# backup:{json.dumps(data, separators=(',', ':'))}"
+    )
+
+
+def entry_data(content: str) -> dict:
+    match = _CHECKIN_LINE.search(content or "")
+    if not match:
+        return {}
+    try:
+        data = json.loads(match.group(1))
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def last_checkin(msg: discord.Message) -> datetime:
+    """When a PC last checked in, from its entry: when the PC itself last wrote it (Discord's timestamp), or the
+    time kept in the tag once the answering PC marked it quiet."""
+    last = entry_data(msg.content).get("last")
+    if last:
+        try:
+            return datetime.fromisoformat(last)
+        except ValueError:
+            pass
+    return msg.edited_at or msg.created_at
 
 
 def parse_tagged(content: str, line: re.Pattern) -> str | None:
@@ -108,25 +148,6 @@ def parse_tagged(content: str, line: re.Pattern) -> str | None:
         return str(json.loads(match.group(1))["node"])
     except (ValueError, KeyError, TypeError):
         return None
-
-
-def render_alert(pc: str, last: datetime | None, back: datetime | None = None) -> str:
-    payload = json.dumps({"node": pc}, separators=(",", ":"))
-    if back is not None:
-        body = f"✅ **{pc}** checked in again <t:{int(back.timestamp())}:R>. The backup is ready."
-    elif last is None:
-        body = f"**{pc}** hasn't checked in. If that PC is off or Pingwin isn't running on it, there's no backup."
-    else:
-        body = (
-            f"**{pc}** hasn't checked in since <t:{int(last.timestamp())}:R>. If that PC is off or asleep, "
-            "or Pingwin isn't running on it, there's no backup right now."
-        )
-    return f"{ALERT_HEADER}\n{body}\n-# alert:{payload}"
-
-
-def _alert_open(msg: discord.Message) -> bool:
-    """An alert that hasn't been edited to say the PC checked in again."""
-    return "✅" not in (msg.content or "")
 
 
 def quiet_pcs(pcs: list[str], me: str, checkins: dict[str, datetime], now: datetime) -> list[str]:
@@ -230,7 +251,7 @@ class Coordinator:
             self._set_active(True, "status channel unavailable")
             return
 
-        messages, checkins, alerts = await self._scan(channel)
+        messages, checkins, stale = await self._scan(channel)
         current = messages[0] if messages else None
         lease = parse_lease(current.content, current.edited_at or current.created_at) if current else None
         now = discord.utils.utcnow()
@@ -273,7 +294,7 @@ class Coordinator:
             else:
                 reason = f"took over from {lease.node} (this PC is earlier in the list)"
             self._set_active(True, reason)
-            await self._watch_backups(channel, checkins, alerts, now)
+            await self._watch_backups(channel, checkins, stale, now)
         else:
             assert lease is not None
             self.leader = lease.node
@@ -340,7 +361,7 @@ class Coordinator:
             return
         from . import __version__
 
-        content = render_checkin(self.bot.node, __version__, now)
+        content = render_checkin(self.bot.node, __version__, now, self.bot.config.failover.describe(self.bot.node.name))
         mine = next((m for name, m in checkins.items() if name.casefold() == self.bot.node.name.casefold()), None)
         try:
             if mine is None:
@@ -352,33 +373,51 @@ class Coordinator:
         except discord.HTTPException as e:
             log.warning("Couldn't post this PC's backup check-in: %s", e)
 
-    async def _watch_backups(self, channel, checkins: dict[str, discord.Message], alerts, now: datetime) -> None:
-        """On the answering PC: alert (once) when a listed PC stops checking in, and say when it's back."""
+    async def _watch_backups(
+        self, channel, checkins: dict[str, discord.Message], stale: list[discord.Message], now: datetime
+    ) -> None:
+        """On the answering PC: keep one entry per PC (tidy old alerts, duplicates and our own entry), and mark a
+        listed PC's entry when it stops checking in. It goes back to normal when that PC checks in again."""
         cfg = self.bot.config.failover
-        self.checkins = {name: m.edited_at or m.created_at for name, m in checkins.items()}
+        me = self.bot.node.name
+        self.checkins = {name: last_checkin(m) for name, m in checkins.items() if name.casefold() != me.casefold()}
         if self._active_from is None:
             self._active_from = time.monotonic()
-        if time.monotonic() - self._active_from < CHECKIN_EVERY + 300:
-            return  # give the backups a full round to check in after we take over
         if time.monotonic() - self._last_watch < 300:
             return
         self._last_watch = time.monotonic()
-        self.quiet = quiet_pcs(list(cfg.pcs), self.bot.node.name, self.checkins, now)
+        mine = [m for name, m in checkins.items() if name.casefold() == me.casefold()]
+        for m in [*stale, *mine]:  # this PC's line is the status message while it answers
+            try:
+                await m.delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as e:
+                log.warning("Couldn't tidy the status channel: %s", e)
+                break
+        if time.monotonic() - self._active_from < CHECKIN_EVERY + 300:
+            return  # give the backups a full round to check in after we take over
+        quiet = quiet_pcs(list(cfg.pcs), me, self.checkins, now)
+        for pc in self.quiet:
+            if pc not in quiet:
+                log.info("Backup %s checked in again", pc)
+        self.quiet = quiet
         try:
-            for pc in self.quiet:
-                newest = alerts.get(pc.casefold())
-                if newest is None or not _alert_open(newest):  # a resolved alert is about an earlier outage
-                    last = next((t for n, t in self.checkins.items() if n.casefold() == pc.casefold()), None)
-                    await channel.send(render_alert(pc, last), allowed_mentions=discord.AllowedMentions.none())
-                    log.warning("Backup %s hasn't checked in", pc)
-            for pc, msg in alerts.items():
-                if pc not in {q.casefold() for q in self.quiet} and _alert_open(msg):
-                    back = next((t for n, t in self.checkins.items() if n.casefold() == pc), now)
-                    name = parse_tagged(msg.content, _ALERT_LINE) or pc
-                    await msg.edit(content=render_alert(name, None, back))
-                    log.info("Backup %s checked in again", name)
+            for pc in quiet:
+                entry = next((m for name, m in checkins.items() if name.casefold() == pc.casefold()), None)
+                if entry is not None and entry_data(entry.content).get("quiet"):
+                    continue  # already marked
+                last = self.checkins.get(pc) or next(
+                    (t for n, t in self.checkins.items() if n.casefold() == pc.casefold()), None
+                )
+                content = render_quiet(pc, cfg.describe(pc), last)
+                if entry is None:
+                    await channel.send(content, allowed_mentions=discord.AllowedMentions.none())
+                else:
+                    await entry.edit(content=content)
+                log.warning("Backup %s hasn't checked in", pc)
         except discord.HTTPException as e:
-            log.warning("Couldn't post a backup alert: %s", e)
+            log.warning("Couldn't mark a quiet backup: %s", e)
 
     def _check_stale(self) -> None:
         """Step down if we haven't been able to check in for too long."""
@@ -411,25 +450,25 @@ class Coordinator:
         return channel
 
     async def _scan(self, channel: discord.abc.Messageable):
-        """Pingwin's messages in the status channel: lease messages (oldest first; the oldest is the
-        real one), each PC's check-in message, and the newest alert per PC (open or resolved, by lowercase name)."""
+        """Pingwin's messages in the status channel: lease messages (oldest first; the oldest is the real one),
+        each PC's entry (the newest, by name), and what's left to tidy: older duplicate entries and the separate
+        alert messages from before 0.51."""
         status: list[discord.Message] = []
         checkins: dict[str, discord.Message] = {}
-        alerts: dict[str, discord.Message] = {}
+        stale: list[discord.Message] = []
         async for m in channel.history(limit=HISTORY_SCAN):  # newest first
             if not (self.bot.user and m.author.id == self.bot.user.id):
                 continue
             if m.content.startswith(HEADER):
                 status.append(m)
-            elif m.content.startswith(CHECKIN_HEADER):
-                name = parse_tagged(m.content, _CHECKIN_LINE)
-                if name and name not in checkins:
-                    checkins[name] = m
             elif m.content.startswith(ALERT_HEADER):
-                name = parse_tagged(m.content, _ALERT_LINE)
-                if name and name.casefold() not in alerts:
-                    alerts[name.casefold()] = m
-        return sorted(status, key=lambda m: m.id), checkins, alerts
+                stale.append(m)
+            elif name := parse_tagged(m.content, _CHECKIN_LINE):
+                if any(n.casefold() == name.casefold() for n in checkins):
+                    stale.append(m)  # an older line for the same PC
+                else:
+                    checkins[name] = m
+        return sorted(status, key=lambda m: m.id), checkins, stale
 
     async def _status_messages(self, channel: discord.abc.Messageable) -> list[discord.Message]:
         return (await self._scan(channel))[0]
