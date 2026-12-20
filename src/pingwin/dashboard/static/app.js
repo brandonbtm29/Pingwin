@@ -1199,6 +1199,7 @@ async function loadConflicts() {
     el("h3", {}, c.original),
     el("p", { class: "hint" }, `The other copy was saved ${c.when} (UTC) on the PC whose SyncThing ID starts with ${c.device}.`,
       c.same ? " It's identical to the current one." : ""),
+    c.why ? el("p", { class: "hint" }, `Pingwin didn't merge this one on its own: ${c.why}.`) : null,
     c.same ? null : el("details", {}, el("summary", {}, "What's different"), el("pre", { class: "diff" }, c.diff)),
     c.locked ? el("p", { class: "hint" }, "This file holds keys or sign-in links, so only the PC's owner (or an admin with full access) can sort it out.") :
     el("div", { class: "row-actions" },
@@ -1416,7 +1417,7 @@ $("b-save").addEventListener("click", () => {
 });
 
 // ---------- event attendance -----------------------------------------------
-const STATUS_TEXT = { paid: "paid", failed: "not paid", skipped: "", pending: "pending", "taken back": "taken back" };
+const STATUS_TEXT = { paid: "paid", failed: "not paid", skipped: "", pending: "pending", waiting: "waiting for a mod", "taken back": "taken back" };
 const openEvents = new Set();
 
 async function loadAttendance() {
@@ -1445,7 +1446,8 @@ async function loadAttendance() {
     const details = el("details", { class: "event", open: openEvents.has(ev.key) },
       el("summary", {}, el("strong", {}, ev.name), el("span", { class: "hint" }, ` ${when}`),
         el("span", { class: "tag" + (ev.finalized ? "" : " live") }, ev.finalized ? `${counted.length} came` : "happening now"),
-        ev.failed ? el("span", { class: "badge warn" }, `${ev.failed} not paid`) : null),
+        ev.failed ? el("span", { class: "badge warn" }, `${ev.failed} not paid`) : null,
+        ev.waiting ? el("span", { class: "badge warn" }, "payout waiting for a mod") : null),
       ev.code && !ev.finalized ? el("p", { class: "hint" }, "Check-in code: ", el("strong", {}, ev.code)) : null,
       el("table", { class: "rows-table" }, el("tbody", {}, ev.people.map((p) => el("tr", { class: p.removed ? "removed" : "" },
         el("td", {}, el("span", { class: "who" }, avatar(p.avatar, p.name), p.name)),
@@ -1458,7 +1460,8 @@ async function loadAttendance() {
       el("div", { class: "row-actions" },
         el("div", { class: "picker" }, search, results),
         el("button", { class: "btn", onclick: () => { if (!pick.m) return toast("Pick someone from the list first.", true); attendanceAction({ action: "add", key: ev.key, user_id: pick.m.id }); } }, "Add"),
-        ev.failed ? el("button", { class: "btn primary", onclick: () => attendanceAction({ action: "pay", key: ev.key }) }, "Retry paying") : null),
+        ev.waiting ? el("button", { class: "btn primary", onclick: () => attendanceAction({ action: "pay", key: ev.key }, `Pay everyone counted for ${ev.name}? Skip this if someone already paid them by hand.`) }, "Pay them")
+          : ev.failed ? el("button", { class: "btn primary", onclick: () => attendanceAction({ action: "pay", key: ev.key }) }, "Retry paying") : null),
     );
     details.addEventListener("toggle", () => { details.open ? openEvents.add(ev.key) : openEvents.delete(ev.key); });
     return details;

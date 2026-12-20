@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -19,13 +20,23 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import updater
-from .config import PROJECT_ROOT, Config, config_path, load_config, load_node, load_secrets, secrets_path
+from . import syncmerge, updater
+from .config import (
+    PROJECT_ROOT,
+    Config,
+    config_path,
+    data_dir,
+    load_config,
+    load_node,
+    load_secrets,
+    secrets_path,
+)
 from .dashboard.server import Dashboard
 from .failover import Coordinator
 from .persona import Persona, load_persona, persona_path
 
 log = logging.getLogger("pingwin")
+CONFLICT_CHECK_SECONDS = 300  # how often the answering PC looks for SyncThing conflict copies to merge
 
 EXTENSIONS = (
     "pingwin.cogs.core",
@@ -212,6 +223,7 @@ class Pingwin(commands.Bot):
     # ----- housekeeping loop ---------------------------------------------
     async def _housekeeping(self) -> None:
         next_update_check = time.monotonic() + 120
+        next_conflict_check = time.monotonic() + 60
         while not self.is_closed():
             self._auto_reload()
             try:
@@ -219,6 +231,10 @@ class Pingwin(commands.Bot):
             except Exception:
                 log.exception("Failover check-in failed")
                 await self.coordinator.after_error()
+
+            if self.is_active and time.monotonic() >= next_conflict_check:
+                next_conflict_check = time.monotonic() + CONFLICT_CHECK_SECONDS
+                await self.sort_out_conflicts()
 
             minutes = self.config.update_check_minutes
             if minutes and time.monotonic() >= next_update_check:
@@ -235,6 +251,20 @@ class Pingwin(commands.Bot):
                     }
 
             await self.coordinator.sleep(self.config.failover.heartbeat_seconds + random.uniform(0, 3))
+
+    async def sort_out_conflicts(self) -> list[str]:
+        """Merge the SyncThing conflict copies of state files that Pingwin can be sure about (see syncmerge).
+
+        Only the PC that's answering does this. It runs with nothing to wait on between reading and saving, and
+        holds attendance's lock, so a payout can't be saved in between."""
+        cog = self.get_cog("Attendance")
+        lock = cog._one_at_a_time() if cog is not None else contextlib.nullcontext()
+        try:
+            async with lock:
+                return syncmerge.sort_out(data_dir())
+        except Exception:
+            log.exception("Sorting out sync conflicts failed")
+            return []
 
     async def restart(self) -> None:
         self.exit_code = EXIT_RESTART

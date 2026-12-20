@@ -169,6 +169,13 @@ next to its own name and *on standby* in the summary.
 
 - **Settings sync on their own.** Change things on any PC's dashboard. SyncThing copies the file and every
   Pingwin reloads it within a minute. Edit on one PC at a time to avoid SyncThing conflict copies.
+- **Conflict copies after a handover are merged for you.** When the backup answered for a while (often starting
+  from an out-of-date copy), SyncThing can keep two versions of a list. Every 5 minutes the answering PC merges
+  the movie nights, polls, nominations, ratings, night cards and attendance it can be sure about: new records
+  from the other copy, votes in a poll that's still open, newer ratings, and every payment that was made or taken
+  back, so nobody is paid twice. Anything else, including `config.toml` and `secrets.env`, stays on the
+  dashboard with the reason, for you to pick. Merged copies are kept in `state/backups/conflicts` (the newest
+  30), and each merge is in the log.
 - **Each PC has its own dashboard and log.** The Status tab and the header pill (*Answering* / *Standby*)
   show what that PC is doing.
 - **Updates reach every PC** automatically from GitHub.

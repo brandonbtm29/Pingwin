@@ -576,3 +576,129 @@ def test_an_in_person_event_with_voice_channels_ticked():
     assert (s["kind"], s["channel_id"], s["also"]) == ("voice", 11, [13]) and att.rooms(s) == {11, 13}
     s = cog._new_session(event, 0.0, None, [])
     assert (s["kind"], s["channel_id"], att.rooms(s)) == ("external", None, set())
+
+
+def test_a_mod_approves_each_payout(tmp_path, monkeypatch):
+    """2026-12-18: a mod paid by hand at 11:51 PM and Pingwin paid the same six at 12:22 AM. With approval on,
+    Pingwin posts who it counted, pings the host, and pays only when a mod presses Pay (or never, on Skip)."""
+    from types import SimpleNamespace
+
+    import discord
+
+    from pingwin import store
+
+    monkeypatch.setenv("PINGWIN_DATA", str(tmp_path))
+    paid: list[tuple[str, int]] = []
+
+    async def fake_pay(http, token, guild_id, uid, amount, balance, reason):
+        paid.append((uid, amount))
+
+    monkeypatch.setattr(att, "add_to_unbelievaboat", fake_pay)
+    posts: dict[int, list] = {2: [], 3: []}
+    cards: dict[int, dict] = {}
+
+    class Room(discord.TextChannel):
+        def __init__(self, cid):
+            self.cid = cid
+            self.id = cid
+
+        async def send(self, content=None, **kw):
+            mid = 500 + len(cards)
+            cards[mid] = {"content": content, **kw}
+            posts[self.cid].append(mid)
+            return SimpleNamespace(id=mid)
+
+        def get_partial_message(self, mid):
+            async def edit(**kw):
+                cards[mid].update(kw)
+
+            return SimpleNamespace(edit=edit)
+
+    rooms = {2: Room(2), 3: Room(3)}
+    cfg = parse_config(
+        {"attendance": {"enabled": True, "amount": 10, "recap_channel": 2, "payout_channel": 3, "approve": True}},
+        require_token=False,
+    )
+    bot = SimpleNamespace(
+        features=SimpleNamespace(attendance=cfg.features.attendance, secret=lambda name: "token"),
+        home_guild=SimpleNamespace(id=99),
+        text_channel=lambda cid: rooms.get(cid),
+        is_mod=lambda user: getattr(user, "mod", False),
+    )
+
+    def session(name):
+        return {
+            "name": name,
+            "creator_id": "7",
+            "amount": 10,
+            "finalized": False,
+            "started_at": 0.0,
+            "seconds": {"7": 3600, "8": 3600},
+            "open": {},
+            "checked_in": [],
+            "added": [],
+            "removed": [],
+            "awards": {},
+        }
+
+    async def go():
+        cog = att.Attendance.__new__(att.Attendance)
+        cog.bot, cog.http = bot, SimpleNamespace(closed=False)
+        state = {"sessions": {"1-1": session("FFF"), "2-2": session("MMM")}}
+        for key in ("1-1", "2-2"):
+            await cog.finalize(bot.home_guild, key, state["sessions"][key], 3600.0)
+        store.save(att.STATE, state)
+        assert paid == []  # nothing paid yet
+        s = state["sessions"]["1-1"]
+        assert {u: w["status"] for u, w in s["awards"].items()} == {"7": "waiting", "8": "waiting"}
+        card = cards[s["approval"]["card"][1]]
+        assert card["content"].startswith("<@7> Pingwin is about to pay Frumples for **FFF**")
+        assert [u.id for u in card["allowed_mentions"].users] == [7]  # only the host is pinged
+        assert [b.item.label for b in card["view"].children] == ["Pay them", "Skip (paid by hand)"]
+        assert card["embed"].description == "<@7> +10 · <@8> +10"
+
+        # Someone added while it waits: counted, not paid, and the card shows them.
+        assert "once a mod presses Pay" in await cog.change("1-1", "9", "add")
+        assert paid == [] and "<@9> +10" in cards[s["approval"]["card"][1]]["embed"].description
+
+        # A mod presses Pay: everyone counted is paid once, and the card says who approved it.
+        assert await cog.decide("1-1", "pay", "Mod A") == "Paid 3."
+        assert sorted(paid) == [("7", 10), ("8", 10), ("9", 10)]
+        card = cards[store.load(att.STATE)["sessions"]["1-1"]["approval"]["card"][1]]
+        assert (
+            card["view"] is None and "paid" in card["embed"].title and "Approved by Mod A" in card["embed"].footer.text
+        )
+        assert len(posts[3]) == 1  # one payout note in #frumple-management
+        assert await cog.decide("1-1", "pay", "Mod B") == "Already paid by Mod A."
+        assert len(paid) == 3
+
+        # The other event was paid by hand: Skip. Nothing is paid then, or later.
+        assert (await cog.decide("2-2", "skip", "Mod A")).startswith("Skipped")
+        assert "skipped this event's payout" in await cog.change("2-2", "9", "add")
+        s2 = store.load(att.STATE)["sessions"]["2-2"]
+        assert len(paid) == 3 and {w["status"] for w in s2["awards"].values()} == {"skipped"}
+        assert "not paid by Pingwin" in cards[s2["approval"]["card"][1]]["embed"].title
+
+        # The dashboard's Pay is the same as the card's.
+        state = store.load(att.STATE)
+        state["sessions"]["3-3"] = session("Book club")
+        await cog.finalize(bot.home_guild, "3-3", state["sessions"]["3-3"], 3600.0)
+        store.save(att.STATE, state)
+        assert await cog.change("3-3", "", "pay") == "Paid 2."
+
+        # Only mods and the host can press the buttons.
+        button = att.PayoutButton("1-1", "pay")
+        said = []
+
+        async def send(msg, **kw):
+            said.append(msg)
+
+        stranger = SimpleNamespace(
+            user=SimpleNamespace(id=5, mod=False, display_name="X", name="x"),
+            client=SimpleNamespace(get_cog=lambda n: cog, is_mod=bot.is_mod),
+            response=SimpleNamespace(send_message=send),
+        )
+        await button.callback(stranger)
+        assert said == ["That's for mods and the event's host."]
+
+    asyncio.run(go())

@@ -21,7 +21,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .. import store
+from .. import store, syncmerge
 from ..config import ConfigError, config_path, data_dir, parse_config
 
 LAST_EDITS = "last-edits"
@@ -251,6 +251,7 @@ def find_conflicts(root: Path | None = None) -> list[dict[str, Any]]:
                 "device": m["device"],
                 "diff": "\n".join(diff[:300]) + ("\n…" if len(diff) > 300 else ""),
                 "same": not diff,
+                "why": syncmerge.waiting.get(rel.as_posix(), ""),
             }
         )
     return out

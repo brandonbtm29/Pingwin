@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.52.0 (2026-12-19)
+- **Attendance: a mod can approve each payout.** Turn on *A mod approves each event's payout* (Features → Event
+  attendance) and, when an event ends, Pingwin posts who it counted with **Pay them** and **Skip (paid by
+  hand)** buttons, and pings the host, instead of paying straight away. People can still be added or removed
+  until then. On 2026-12-18 a mod paid one event by hand at 11:51 PM and Pingwin paid the same six at 12:22 AM.
+- **Sync conflicts in Pingwin's lists are merged on their own.** After a handover, the answering PC merges
+  conflict copies of movienight.json, movielib.json and attendance.json when it can be sure how: the other
+  copy's new records, votes in open polls, newer ratings, decided night cards, and every payment made or taken
+  back. Older things the other copy still has (deleted or tidied away here) stay gone. Anything it can't be sure
+  about, and every settings file, stays on the dashboard with the reason. Merged copies are kept in
+  state/backups/conflicts.
+
 ## 0.51.0 (2026-12-18)
 - **A cleaner status channel: one line per PC.** The status message is one line saying which PC is answering.
   Every other PC keeps one line of its own: *🛟 on standby* while it checks in, and *⚠️ hasn't checked in

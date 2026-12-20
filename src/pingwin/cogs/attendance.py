@@ -185,6 +185,54 @@ class CheckInButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pingwi
         await interaction.response.send_message(check_in(bot, self.key, str(interaction.user.id)), ephemeral=True)
 
 
+class PayoutButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=r"pingwin:attpay:(?P<key>[0-9]+-[0-9]+):(?P<op>pay|skip)"
+):
+    """Pay or Skip on an event's payout card (when a mod approves each event's payout)."""
+
+    def __init__(self, key: str, op: str) -> None:
+        pay = op == "pay"
+        super().__init__(
+            discord.ui.Button(
+                label="Pay them" if pay else "Skip (paid by hand)",
+                emoji="✅" if pay else "🚫",
+                style=discord.ButtonStyle.success if pay else discord.ButtonStyle.secondary,
+                custom_id=f"pingwin:attpay:{key}:{op}",
+            )
+        )
+        self.key, self.op = key, op
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(match["key"], match["op"])
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return getattr(interaction.client, "is_active", True)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        bot: Pingwin = interaction.client  # type: ignore[assignment]
+        cog = bot.get_cog("Attendance")
+        session = store.load(STATE).get("sessions", {}).get(self.key)
+        host = str((session or {}).get("creator_id") or "")
+        if not (bot.is_mod(interaction.user) or str(interaction.user.id) == host):
+            await interaction.response.send_message("That's for mods and the event's host.", ephemeral=True)
+            return
+        if cog is None:
+            await interaction.response.send_message("Attendance isn't running right now.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        name = getattr(interaction.user, "display_name", interaction.user.name)
+        msg = await cog.decide(self.key, self.op, name)
+        await interaction.followup.send(msg, ephemeral=True)
+
+
+def payout_view(key: str) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(PayoutButton(key, "pay"))
+    view.add_item(PayoutButton(key, "skip"))
+    return view
+
+
 class CodeModal(discord.ui.Modal, title="Check in"):
     code = discord.ui.TextInput(label="Code the host announced", min_length=4, max_length=4)
 
@@ -470,6 +518,12 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
         if not people:
             return
         amounts = awards_for(people, s.get("creator_id"), s.get("amount", self.cfg.amount), self.cfg.host_bonus)
+        if getattr(self.cfg, "approve", False) and self.cfg.payout != "off":
+            for uid, amount in amounts.items():  # nothing paid yet: a mod decides on the card
+                s["awards"][uid] = {"amount": amount, "status": "waiting"}
+            s["approval"] = {"state": "waiting"}
+            await self.post_card(key, s, ping_host=True)
+            return
         await self.pay(guild, s, amounts)
         await self.post_recap(s)
 
@@ -521,6 +575,99 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
             await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException as e:
             log.warning("Attendance: couldn't post the payouts: %s", e)
+
+    def _card(self, key: str, s: dict[str, Any]) -> tuple[discord.Embed, discord.ui.View | None]:
+        """The payout card: who Pingwin counted, and what happens next."""
+        cur = self.cfg.currency or "Frumples"
+        a = s.get("approval", {})
+        lines = []
+        for uid in s.get("attendees", []):
+            amount = s["awards"].get(uid, {}).get("amount", s.get("amount", self.cfg.amount))
+            lines.append(f"<@{uid}> +{amount}")
+        n = len(s.get("attendees", []))
+        if a.get("state") == "paid":
+            title, color, view = f"💰 {s['name']}: {n} came, paid", discord.Color.green(), None
+            foot = f"{cur} added by Pingwin. Approved by {a.get('by', 'a mod')}."
+            failed = [u for u, w in s["awards"].items() if w.get("status") == "failed"]
+            if failed:
+                foot += f" Couldn't add {cur} for {len(failed)}: a mod can retry on the dashboard."
+        elif a.get("state") == "skipped":
+            title, color, view = f"🚫 {s['name']}: {n} came, not paid by Pingwin", discord.Color.dark_grey(), None
+            foot = f"Skipped by {a.get('by', 'a mod')}: Pingwin adds no {cur} for this event."
+        else:
+            title, color, view = f"📋 {s['name']}: {n} came", discord.Color.orange(), payout_view(key)
+            foot = (
+                f"Pingwin pays these {cur} once a mod presses Pay. Skip if you've already paid by hand. "
+                "Add or remove people first with /pingwin attendance or on the dashboard: this card updates."
+            )
+        embed = discord.Embed(title=title[:256], description=(" · ".join(lines) or "Nobody")[:3900], color=color)
+        embed.set_footer(text=foot[:2048])
+        return embed, view
+
+    async def post_card(self, key: str, s: dict[str, Any], ping_host: bool = False) -> None:
+        """Post the payout card, or update it if it's already posted."""
+        embed, view = self._card(key, s)
+        where = s.get("approval", {}).get("card")
+        try:
+            if where:
+                channel = self.bot.text_channel(where[0])
+                if channel is not None:
+                    await channel.get_partial_message(where[1]).edit(embed=embed, view=view)
+                    return
+            channel = self.bot.text_channel(getattr(self.cfg, "recap_channel", None) or self.cfg.channel)
+            if channel is None:
+                return
+            host = s.get("creator_id")
+            text = None
+            if ping_host and host:
+                cur = self.cfg.currency or "Frumples"
+                text = (
+                    f"<@{host}> Pingwin is about to pay {cur} for **{s['name']}**: Pay, or Skip if you've paid by hand."
+                )
+            msg = await channel.send(
+                text,
+                embed=embed,
+                view=view,
+                allowed_mentions=discord.AllowedMentions(users=[discord.Object(int(host))] if host else []),
+            )
+            s["approval"]["card"] = [channel.id, msg.id]
+        except discord.HTTPException as e:
+            log.warning("Attendance: couldn't post the payout card: %s", e)
+
+    async def decide(self, key: str, op: str, by: str) -> str:
+        """A mod pressed Pay or Skip on the payout card."""
+        async with self._one_at_a_time():
+            return await self._decide(key, op, by)
+
+    async def _decide(self, key: str, op: str, by: str) -> str:
+        state = store.load(STATE)
+        s = state.get("sessions", {}).get(key)
+        guild = self.bot.home_guild
+        if s is None or guild is None:
+            return "I can't find that event anymore."
+        a = s.setdefault("approval", {})
+        if a.get("state") in ("paid", "skipped"):
+            return f"Already {a['state']} by {a.get('by', 'a mod')}."
+        cur = self.cfg.currency or "Frumples"
+        a.update(by=by, at=time.time())
+        if op == "pay":
+            amounts = {u: w["amount"] for u, w in s["awards"].items() if w.get("status") in ("waiting", "failed")}
+            a["state"] = "paid"
+            await self.pay(guild, s, amounts)
+            bad = [u for u in amounts if s["awards"][u]["status"] == "failed"]
+            msg = (
+                f"Couldn't add {cur} for {len(bad)}: {s['awards'][bad[0]]['error']}" if bad else f"Paid {len(amounts)}."
+            )
+        else:
+            a["state"] = "skipped"
+            for w in s["awards"].values():
+                if w.get("status") == "waiting":
+                    w["status"] = "skipped"
+            msg = f"Skipped: Pingwin won't add {cur} for {s['name']}."
+        log.info("Attendance payout for %s %s by %s", s["name"], a["state"], by)
+        await self.post_card(key, s)
+        store.save(STATE, state)
+        return msg
 
     async def post_recap(self, s: dict[str, Any]) -> None:
         channel = self.bot.text_channel(getattr(self.cfg, "recap_channel", None) or self.cfg.channel)
@@ -574,6 +721,29 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
             if uid not in s["removed"]:
                 s["removed"].append(uid)
         msg = "Done."
+        waiting = s.get("approval", {}).get("state")
+        if s.get("finalized") and waiting in ("waiting", "skipped"):
+            s["attendees"] = attendees(s, self.cfg.min_minutes, s["ended_at"])
+            amounts = awards_for(
+                s["attendees"], s.get("creator_id"), s.get("amount", self.cfg.amount), self.cfg.host_bonus
+            )
+            for u in [u for u in s["awards"] if u not in amounts and s["awards"][u].get("status") != "paid"]:
+                del s["awards"][u]
+            for u, amount in amounts.items():
+                s["awards"].setdefault(
+                    u, {"amount": amount, "status": "waiting" if waiting == "waiting" else "skipped"}
+                )
+            cur = self.cfg.currency or "Frumples"
+            if waiting == "waiting":
+                msg = f"Done. Pingwin pays {cur} once a mod presses Pay on the card."
+                if action == "pay":  # the dashboard's Pay: the same as the card's
+                    store.save(STATE, state)
+                    return await self._decide(key, "pay", "a mod on the dashboard")
+            else:
+                msg = f"Done. A mod skipped this event's payout, so Pingwin adds no {cur} for it."
+            await self.post_card(key, s)
+            store.save(STATE, state)
+            return msg
         if s.get("finalized"):
             before = set(s.get("attendees", []))
             s["attendees"] = attendees(s, self.cfg.min_minutes, s["ended_at"])
@@ -703,5 +873,5 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
 
 
 async def setup(bot: Pingwin) -> None:
-    bot.add_dynamic_items(CheckInButton)
+    bot.add_dynamic_items(CheckInButton, PayoutButton)
     await bot.add_cog(Attendance(bot))

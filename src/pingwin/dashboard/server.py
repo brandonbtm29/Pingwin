@@ -1177,6 +1177,7 @@ async def get_attendance(request: web.Request) -> web.Response:
                 "code": s.get("code"),
                 "people": people,
                 "failed": sum(1 for a in s.get("awards", {}).values() if a.get("status") == "failed"),
+                "waiting": s.get("approval", {}).get("state") == "waiting",
             }
         )
     return web.json_response({"events": rows[:20]})

@@ -139,6 +139,12 @@ stay where everyone already checks them.
   check-in channel if that's empty. *Post payouts in* gets one message each time Pingwin adds Frumples or takes
   them back, like UnbelievaBoat's own add-money replies; leave it empty for none. Payouts through the
   UnbelievaBoat API don't show up in Discord on their own.
+- **A mod approves each payout** (optional): when an event ends, Pingwin posts who it counted in *Post recaps
+  in* with **Pay them** and **Skip (paid by hand)** buttons, and pings the event's host, instead of paying
+  straight away. Until someone presses one, people can still be added or removed (on the dashboard, or with
+  `/pingwin attendance`) and the card follows. Mods and the host can press them; the dashboard's Attendance
+  panel has a *Pay them* button too. Skip it when someone already paid with `/add-money`, so nobody is paid
+  twice.
 - **Different rewards per event**: *Frumples by event* lists keywords and an amount, like the event reminders'
   roles. An event uses the first row whose keywords are in its name (whole words, any case); the description only
   counts when no row matches the name. A row with 0 means Pingwin doesn't take attendance at those events (no

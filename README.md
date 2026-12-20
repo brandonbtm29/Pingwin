@@ -107,7 +107,7 @@ Discord (Manage Server or a role you pick), with nothing to install. Members (wi
 sign in there too, but only get the movie pages.
 **[Remote dashboard and co-admins](docs/REMOTE-DASHBOARD.md)**. When several people have it open, it shows
 who's where, stops a save that would overwrite someone's newer change, and helps sort out SyncThing
-conflicts.
+conflicts. (Pingwin merges conflict copies of its own lists on its own when it can be sure how.)
 
 ## Where settings live
 

@@ -743,6 +743,14 @@ SECTIONS: list[dict[str, Any]] = [
                 options=[["unbelievaboat", "Into UnbelievaBoat balances"], ["off", "Don't pay; just keep attendance"]],
             ),
             F(
+                "approve",
+                "toggle",
+                "A mod approves each event's payout",
+                False,
+                "When an event ends, Pingwin posts who it counted in *Post recaps in* with Pay and Skip buttons, and "
+                "pings the event's host, instead of paying straight away. Skip if someone already paid by hand.",
+            ),
+            F(
                 "balance",
                 "select",
                 "UnbelievaBoat balance to add to",
