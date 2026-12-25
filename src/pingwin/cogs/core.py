@@ -88,7 +88,9 @@ class Core(commands.GroupCog, group_name="pingwin", group_description="Pingwin: 
         log.info("Reloaded settings (requested by %s)", interaction.user)
         await interaction.response.send_message(self.bot.persona.say("reloaded"), ephemeral=True)
 
-    @app_commands.command(name="restart", description="Restart Pingwin and install any update from GitHub (mods only)")
+    @app_commands.command(
+        name="restart", description="Restart Pingwin and install any new release from GitHub (mods only)"
+    )
     @app_commands.checks.has_permissions(manage_guild=True)
     async def restart(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_message("Restarting… back in about 30 seconds. 🐧", ephemeral=True)

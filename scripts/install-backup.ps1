@@ -28,6 +28,12 @@ $ProgressPreference = "SilentlyContinue"
 $Startup = [Environment]::GetFolderPath("Startup")
 
 function Say([string]$Text, [string]$Color = "Gray") { Write-Host $Text -ForegroundColor $Color }
+# The newest release on GitHub (a tag like v1.2.3 on the main branch), or the newest code if there are no releases.
+function Get-NewestRelease([string]$Git, [string]$Dir) {
+    $tags = & $Git -C $Dir tag --list "v*" --merged "@{u}" --sort=-v:refname 2>$null
+    $tag = $tags | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+    if ($tag) { "refs/tags/$tag" } else { "@{u}" }
+}
 function Ok([string]$Text) { Write-Host "  [ok] $Text" -ForegroundColor Green }
 function Todo([string]$Text) { Write-Host "  [--] $Text" -ForegroundColor Yellow }
 function Step([int]$N, [string]$Text) { Write-Host ""; Write-Host "[$N/6] $Text" -ForegroundColor Cyan }
@@ -187,15 +193,16 @@ try {
     # ------------------------------------------------------------ 3. Pingwin
     Step 3 "Getting Pingwin"
     if (Test-Path (Join-Path $InstallDir ".git")) {
-        & $git -C $InstallDir pull --ff-only --quiet
+        & $git -C $InstallDir fetch --quiet
+        $release = Get-NewestRelease $git $InstallDir
+        & $git -C $InstallDir merge --ff-only --quiet $release
         if ($LASTEXITCODE -ne 0) {
             # GitHub's history was rewritten (for example to remove names). Follow it only if this
             # copy's version is on GitHub's list of replaced commits and nothing was changed here.
-            & $git -C $InstallDir fetch --quiet
             $head = (& $git -C $InstallDir rev-parse HEAD).Trim()
-            $listed = (& $git -C $InstallDir show "@{u}:.github/rewritten-commits.txt" 2>$null) -contains $head
+            $listed = (& $git -C $InstallDir show "${release}:.github/rewritten-commits.txt" 2>$null) -contains $head
             $dirty = & $git -C $InstallDir status --porcelain --untracked-files=no
-            if ($listed -and -not $dirty) { & $git -C $InstallDir reset --hard --quiet "@{u}" }
+            if ($listed -and -not $dirty) { & $git -C $InstallDir reset --hard --quiet $release }
             else { Todo "Couldn't update $InstallDir automatically (it has changes of its own). Starting the version it has." }
         }
         Ok "Updated $InstallDir"
@@ -204,6 +211,7 @@ try {
     } else {
         & $git clone --quiet $Repo $InstallDir
         if ($LASTEXITCODE -ne 0) { Stop-Setup "Couldn't download Pingwin from $Repo." }
+        & $git -C $InstallDir reset --hard --quiet (Get-NewestRelease $git $InstallDir)  # not work in progress
         Ok "Downloaded to $InstallDir"
     }
     $venvPy = Join-Path $InstallDir ".venv\Scripts\python.exe"

@@ -16,7 +16,7 @@ Public repo (MIT): a self-hosted Discord bot for a friends' server (opt-in ping 
 - `src/pingwin/bot.py` loads the features (`EXTENSIONS`), syncs slash commands and runs housekeeping (failover check-ins, settings reload, update checks). Each feature is a cog in `src/pingwin/cogs/` with its own slash commands.
 - `config.py` (where settings live; `config.toml` + token), `features.py` (the settings schema, shared by loading, validation and the dashboard forms), `configedit.py` (edits `config.toml` keeping comments), `store.py` / `menus.py` / `movies.py` (JSON state in the shared settings folder's `state/`), `persona.py` + `personas/*.toml` (all user-facing wording), `updater.py` (self-update), `pairing.py` (pairing a backup PC through SyncThing).
 - `dashboard/`: the local web dashboard (`server.py`, `auth.py`, `access.py`, `editing.py`, `setup_check.py`, `tailscale.py` for publishing it with Tailscale Funnel, `static/`).
-- `scripts/`: the Windows launch, install, autostart and stop scripts (`run_pingwin.cmd` pulls updates before starting).
+- `scripts/`: the Windows launch, install, autostart and stop scripts (`run_pingwin.cmd` installs the newest release before starting).
 
 ## Adding a feature
 A new cog in `src/pingwin/cogs/`, added to `EXTENSIONS` in `bot.py`; user-facing text goes in the persona files with a fallback in `DEFAULT_MESSAGES` (`persona.py`); its settings go in the `features.py` schema; a line in `CHANGELOG.md`; tests in `tests/`.
@@ -31,6 +31,7 @@ ruff check src tests && ruff format src tests     # line length 120
 CI runs the tests on Linux and Windows with Python 3.11 to 3.13, plus a gitleaks scan. Don't start the bot or the dashboard without saying so: a second running copy joins the failover group.
 
 ## Commits and releases
-- Every commit on `main` must be SSH-signed with a key listed in `.github/allowed_signers`: PCs only install updates whose newest commit is signed that way, and GitHub refuses unsigned commits on `main`. Don't disable signing. Merge pull requests locally with a signed merge commit (see `CONTRIBUTING.md`), never on GitHub's website.
+- Every commit on `main` must be SSH-signed with a key listed in `.github/allowed_signers`: GitHub refuses unsigned commits on `main`, and PCs only install releases whose tag is signed that way. Don't disable signing. Merge pull requests locally with a signed merge commit (see `CONTRIBUTING.md`), never on GitHub's website.
 - Never rewrite or force-push `main` (`.github/rewritten-commits.txt` records the one past rewrite).
-- Release: bump the version in `pyproject.toml` and `src/pingwin/__init__.py`, update `CHANGELOG.md`, push to `main` (signed). Running PCs pick it up within `[updates] check_minutes` and restart.
+- Release: bump the version in `pyproject.toml` and `src/pingwin/__init__.py`, update `CHANGELOG.md`, push to `main` (signed), wait for CI, then push a signed tag (`git tag -s v1.2.3`). Running PCs install the newest `vX.Y.Z` tag within `[updates] check_minutes` and restart; commits without a tag reach nobody. Never move or reuse a tag.
+- `scripts/run_pingwin.cmd` is replaced by an update while cmd.exe is running it: keep its `call :update` and `git merge` lines ending at the same byte positions (a test checks), and change only what comes after.

@@ -157,7 +157,7 @@ If Pingwin can't start because of a settings problem, a window opens to show wha
 To keep Pingwin running, also stop the PC from sleeping: **Settings → System → Power** → set *Sleep* to *Never*.
 
 ### Updates
-If you installed with Git, Pingwin checks GitHub every 30 minutes and updates itself. It restarts for
+If you installed with Git, Pingwin checks GitHub every 30 minutes and installs new releases itself. It restarts for
 about 20 seconds when it does. To update right away, click **Restart Pingwin** on the dashboard, or run
 `/pingwin restart` in Discord. You can see what changed in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -202,7 +202,7 @@ The dashboard link is written to `.dashboard-url` in the Pingwin folder when it 
 | The **dashboard won't open** | Pingwin has to be running. If another program uses port 8787, set a different `port` under `[dashboard]` in `config.toml`. |
 | **Buttons do nothing** ("This interaction failed") | Pingwin is offline, or every PC is on standby. Check the window and the Status tab. |
 | **Two PCs both answer** | Each PC needs a different name in `.env` (`PINGWIN_NODE`), matching the list on the PCs & failover tab. |
-| **It isn't updating** | Updates need a Git install with no local code edits. Check the Logs tab for "skipping auto-update". |
+| **It isn't updating** | Updates need a Git install with no local code edits, and come as [releases](https://github.com/brandonbtm29/Pingwin/tags), so a change on GitHub that isn't in a release yet doesn't count. Check the Status tab, and the Logs tab for "skipping auto-update". |
 | Something else | Check the **Logs** tab or `logs\pingwin.log`, then [open an issue](https://github.com/brandonbtm29/Pingwin/issues). Please leave your token out of anything you post. |
 
 ## Uninstalling

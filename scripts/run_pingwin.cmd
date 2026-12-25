@@ -55,9 +55,11 @@ set BEFORE=
 set AFTER=
 for /f %%h in ('git rev-parse HEAD 2^>nul') do set BEFORE=%%h
 git fetch --quiet 2>nul || goto update_offline
-rem Only install GitHub's newest commit if it's signed with a trusted key (.github\allowed_signers).
-".venv\Scripts\python.exe" -m pingwin.updater --check-signature || exit /b 0
-git merge --ff-only --quiet @{u} 2>nul || call :rewritten
+rem Get the newest signed release tag.
+set TARGET=
+for /f %%t in ('.venv\Scripts\python.exe -m pingwin.updater --target') do set TARGET=%%t
+if not defined TARGET exit /b 0
+git merge --ff-only --quiet %TARGET% 2>nul || call :rewritten
 for /f %%h in ('git rev-parse HEAD 2^>nul') do set AFTER=%%h
 if not "%BEFORE%"=="%AFTER%" (
     echo Updated to %AFTER:~0,7%. Installing...
@@ -72,11 +74,15 @@ exit /b 0
 :rewritten
 rem GitHub's history was rewritten (for example to remove names). Follow it only if this PC's
 rem version is on GitHub's list of replaced commits and nothing was changed here.
-git show @{u}:.github/rewritten-commits.txt 2>nul | findstr /x /c:"%BEFORE%" >nul || goto rewritten_no
+git show %TARGET%:.github/rewritten-commits.txt 2>nul | findstr /x /c:"%BEFORE%" >nul || goto rewritten_no
 git diff --quiet HEAD 2>nul || goto rewritten_no
 echo GitHub's history was tidied up; switching to it.
-git reset --hard --quiet @{u}
+git reset --hard --quiet %TARGET%
 exit /b 0
 :rewritten_no
 echo This PC's code differs from GitHub's, so it can't update by itself; starting the current version.
 exit /b 0
+
+rem Changing this file: an update replaces it while Windows is running it, and Windows carries on from the
+rem same byte position. So the "call :update" and "git merge" lines must keep ending at the same position
+rem in every version (tests/test_updater.py checks it). Lines after "git merge" can change freely.

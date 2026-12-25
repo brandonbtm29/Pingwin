@@ -48,7 +48,7 @@ add the reply code.
 ## Doing it by hand
 
 Every PC needs two things:
-- **The code**: from GitHub, so it updates itself (only to commits signed with a trusted key; Windows 10 and
+- **The code**: from GitHub, so it updates itself (only to releases signed with a trusted key; Windows 10 and
   11 have the `ssh-keygen` that checks them built in).
 - **The shared settings folder**: synced between PCs (this guide uses [SyncThing](https://syncthing.net)).
   It holds `config.toml`, `secrets.env` (the token) and `menus.json`.
@@ -178,7 +178,7 @@ next to its own name and *on standby* in the summary.
   30), and each merge is in the log.
 - **Each PC has its own dashboard and log.** The Status tab and the header pill (*Answering* / *Standby*)
   show what that PC is doing.
-- **Updates reach every PC** automatically from GitHub.
+- **New releases reach every PC** automatically from GitHub.
 - **One line per PC in the status channel.** The *🐧 Pingwin status* line says which PC is answering. Each
   other PC has one line of its own: a PC on standby refreshes its *🛟* line every 30 minutes. If a listed PC
   hasn't checked in for over an hour, the answering PC turns its line into *⚠️ hasn't checked in since…*

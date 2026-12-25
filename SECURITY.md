@@ -48,13 +48,14 @@ Things that count as security issues here:
 - To know when the shared folder is in sync (before taking the job back from a backup), Pingwin reads
   SyncThing's API key from SyncThing's settings on the same PC and only asks SyncThing's local API for the
   folder's status, checking SyncThing's own certificate. It never changes SyncThing or logs the key
-- **Signed updates:** a PC installs an update only if GitHub's newest commit is signed with a key listed in
-  `.github/allowed_signers` (checked against the PC's own copy, so a new commit can't add its own key), and
-  `main` is protected: no force-pushes, no deleting it, and every commit must be signed. Someone who gets
-  into the GitHub account can push, but not sign with the maintainer's key, so the PCs won't run it.
+- **Signed updates:** a PC only installs releases: tags like `v1.2.3` on `main`, signed with a key listed in
+  `.github/allowed_signers` (checked against the PC's own copy, so a new release can't add its own key). An old
+  release's signed tag can't be passed off as a newer one, and a PC never goes back to an older version. `main`
+  is protected too: no force-pushes, no deleting it, and every commit must be signed. Someone who gets into the
+  GitHub account can push a commit or a tag, but not sign it with the maintainer's key, so the PCs won't run it.
 
 ## Running Pingwin on someone else's PC
 
-Every PC that runs Pingwin holds the bot token and installs signed updates from `main`. Only add PCs (and
+Every PC that runs Pingwin holds the bot token and installs signed releases from GitHub. Only add PCs (and
 GitHub collaborators, whose keys would also need to be in `.github/allowed_signers`) you trust. If a PC is
 retired, reset the token.

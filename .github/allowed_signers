@@ -1,6 +1,6 @@
-# The keys Pingwin trusts for updates. A PC installs an update from GitHub only if its newest commit is
-# signed with one of these (checked against this PC's own copy of this file, so a new commit can't add a key
-# for itself). To trust another key, add its line here in a commit signed with a key that's already listed.
+# The keys Pingwin trusts for updates. A PC installs a release from GitHub only if its tag is signed with one
+# of these (checked against this PC's own copy of this file, so a new release can't add a key for itself). To
+# trust another key, add its line here in a release signed with a key that's already listed.
 # Format (OpenSSH allowed signers): who  namespaces="git"  key
 # Main PC
 208085582+brandonbtm29@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDtVSZhkEfVylybiwxigOipgeHcFiD6qBU8UuH7CffbI

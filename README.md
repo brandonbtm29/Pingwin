@@ -51,7 +51,7 @@ Every command lives under **/pingwin**, so it doesn't get mixed up with other bo
 | `/pingwin status` | Everyone | Which PC is answering, version, uptime |
 | `/pingwin dashboard` | Manage Server (or the dashboard admin role) | Links to the dashboard (when it's online) |
 | `/pingwin reload` | Manage Server | Reload settings now (they also reload on their own within a minute) |
-| `/pingwin restart` | Manage Server | Restart and install any update from GitHub |
+| `/pingwin restart` | Manage Server | Restart and install any new release from GitHub |
 
 Only members with the **Friend** role can use the menus (`required_role` in `config.toml`). Besides the
 ping menu you can add more menus, each its own message, such as a **time zone** menu where picking a
@@ -144,11 +144,12 @@ Anyone running a backup has the bot token, so only use PCs you trust.
 
 ## Updating
 
-- **Code:** push to GitHub. Every PC checks every 30 minutes (`[updates] check_minutes`), restarts,
-  pulls, and reinstalls. For an immediate update on the active PC, run `/pingwin restart`.
-  PCs with uncommitted code changes skip auto-updates, and a PC only installs commits signed with a key in
-  `.github/allowed_signers` (see [Signing commits](CONTRIBUTING.md#signing-commits)); the Status tab says
-  when it's holding one back.
+- **Code:** Pingwin installs releases: signed tags like `v1.2.3` on GitHub's `main` branch. Every PC checks
+  every 30 minutes (`[updates] check_minutes`), restarts, and installs the newest one. For an immediate update
+  on the active PC, run `/pingwin restart`. Commits on `main` that aren't in a release yet are left alone.
+  PCs with uncommitted code changes skip auto-updates, and a PC only installs releases signed with a key in
+  `.github/allowed_signers` (see [Releasing](CONTRIBUTING.md#releasing)); the Status tab says when it's
+  holding one back.
 - **Settings:** edit `config.toml` or a persona on one PC. SyncThing copies it, and every Pingwin
   reloads it within a minute. After changing the menu, click *Update posted menus* (or `/pingwin rolemenu refresh`).
 - **Personality:** copy `personas\pingwin.toml` into the settings folder's `personas\`, rename it

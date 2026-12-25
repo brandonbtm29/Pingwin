@@ -38,7 +38,7 @@ admin_role = ""
 remote_full_access = false
 
 [updates]
-# How often to check GitHub for new code (minutes). 0 = never; use /pingwin restart instead.
+# How often to check GitHub for a new release (minutes). 0 = never; use /pingwin restart instead.
 check_minutes = 30
 
 [roles]

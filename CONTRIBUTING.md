@@ -38,8 +38,8 @@ CI runs the tests on Linux and Windows with Python 3.11 to 3.13, plus a gitleaks
 
 ## Signing commits
 
-Every PC installs an update only if the newest commit on `main` is signed with a key in
-`.github/allowed_signers`, and GitHub refuses unsigned commits on `main`. To sign from a computer:
+GitHub refuses unsigned commits on `main`, and every PC installs a release only if its tag is signed with a key
+in `.github/allowed_signers` (see [Releasing](#releasing)). To sign from a computer:
 
 1. Use an SSH key you already have (`~/.ssh/id_ed25519.pub`), or make one: `ssh-keygen -t ed25519`.
 2. Tell git to sign every commit with it:
@@ -52,15 +52,26 @@ Every PC installs an update only if the newest commit on `main` is signed with a
    (or Settings → SSH and GPG keys → New SSH key, Key type: Signing Key). Then GitHub shows your commits
    as *Verified*.
 4. Add the key to `.github/allowed_signers` (one line: your commit email, `namespaces="git"`, then the key)
-   in a commit signed with a key that's already listed. The PCs trust it from the update after that.
+   and publish that in a release signed with a key that's already listed. The PCs trust it from the release after that.
 
 To check signatures yourself: `git config --global gpg.ssh.allowedSignersFile .github/allowed_signers`, then
 `git log --show-signature`. Commits made on GitHub's website (like merging a pull request there) are signed
-by GitHub, not by a listed key, so the PCs won't install them until a commit signed with your key comes
-after. Merge pull requests (like Dependabot's) on your PC with a merge commit instead, so your signed commit
-is the newest: `git fetch origin pull/12/head:pr-12`, `git merge --no-ff pr-12`, `git push`.
+by GitHub, not by a listed key. Merge pull requests (like Dependabot's) on your PC with a signed merge commit
+instead: `git fetch origin pull/12/head:pr-12`, `git merge --no-ff pr-12`, `git push`.
 
 ## Releasing
 
-Bump the version in `pyproject.toml` and `src/pingwin/__init__.py`, update `CHANGELOG.md`, and
-push to `main` (signed). Every running Pingwin picks it up within `[updates] check_minutes`.
+Pushing to `main` doesn't reach anyone's PC. A signed tag does:
+
+1. Bump the version in `pyproject.toml` and `src/pingwin/__init__.py`, update `CHANGELOG.md`, and push to `main`.
+2. Wait for CI to pass on that commit.
+3. Tag it, signed, and push the tag:
+   ```bash
+   git tag -s v1.2.3 -m "Pingwin 1.2.3"
+   git verify-tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+Every running Pingwin installs it within `[updates] check_minutes`. The name must be exactly `v` and three
+numbers: anything else, like `v1.2.3-beta`, is ignored, so it's safe for trying something out. Never move or
+reuse a tag, because PCs that already fetched it keep the old one. If a release is bad, publish a newer one.

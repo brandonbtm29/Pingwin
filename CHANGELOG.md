@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.53.0 (2026-12-24)
+- **PCs install releases, not every push.** Pingwin now updates only to signed version tags (like `v0.53.0`) on
+  GitHub's `main` branch, so unfinished work there never reaches a running PC, and tests can pass before anyone
+  gets an update. The signature check moved to the tag: a release that isn't signed with a trusted key is held
+  back and the Status tab says why. PCs on an older version still get this one by the old rule, then switch.
+- The backup-PC installer downloads the newest release too.
+
 ## 0.52.1 (2026-12-24)
 - **A one-week break moves a late-evening event.** A break for a single Friday left a 9:30 PM event where it was,
   because Pingwin compared the break with the event's UTC date, which is already Saturday. It now uses the
