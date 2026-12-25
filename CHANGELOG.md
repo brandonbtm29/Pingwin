@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.52.1 (2026-12-24)
+- **A one-week break moves a late-evening event.** A break for a single Friday left a 9:30 PM event where it was,
+  because Pingwin compared the break with the event's UTC date, which is already Saturday. It now uses the
+  server's local date. Longer breaks weren't affected.
+
 ## 0.52.0 (2026-12-19)
 - **Attendance: a mod can approve each payout.** Turn on *A mod approves each event's payout* (Features → Event
   attendance) and, when an event ends, Pingwin posts who it counted with **Pay them** and **Skip (paid by

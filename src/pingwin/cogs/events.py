@@ -419,7 +419,8 @@ class EventReminders(commands.Cog):
             # An unstarted date that's long past counts as over: the event is really on its next one.
             current = start if now - start <= MISSED_AFTER else next_free(rule, now, tz, lambda d: False) or start
             want = next_free(rule, now, tz, skip)
-            if not skip(current.date()) and not (sync and want is not None and want < current):
+            day = current.astimezone(tz).date()  # breaks are local dates: 9:30 PM is already tomorrow in UTC
+            if not skip(day) and not (sync and want is not None and want < current):
                 if sync:
                     movie.event_synced(s)
                 continue

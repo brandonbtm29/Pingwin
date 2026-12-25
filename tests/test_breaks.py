@@ -168,6 +168,31 @@ def test_the_discord_event_moves_past_a_break_and_back(monkeypatch):
     asyncio.run(go())
 
 
+def test_a_one_week_break_moves_a_late_evening_event():
+    """2026-12-24: a break for just Friday Dec 25 left the 9:30 PM event where it was. That's already Saturday
+    in UTC, and the break was checked against the UTC date."""
+
+    async def go():
+        brks = breaks.add([], date(2026, 12, 25), date(2026, 12, 25), "holidays")
+        synced = []
+        movie = NS(event_breaks=lambda name: (NS(name="FFF"), brks, True), event_synced=lambda s: synced.append(s.name))
+        cog = make(None, NS())
+        cog.bot.get_cog = lambda n: movie if n == "MovieNight" else None
+        cog.bot.features.tz = ET
+        cog.bot.http = FakeHttp()
+        guild = NS(id=1, me=NS(guild_permissions=NS(manage_events=True)))
+        cog._raw_latest = [raw_fff("2026-12-26T02:30:00+00:00")]  # Fri Dec 25, 9:30 PM
+        await cog._respect_breaks(guild, datetime(2026, 12, 25, 0, 11, tzinfo=UTC))
+        ((path, body),) = cog.bot.http.calls
+        assert body["scheduled_start_time"] == "2027-01-01T21:30:00-05:00" and synced == ["FFF"]
+        # The Friday after a break isn't in it, though its UTC date is a Saturday too.
+        cog._raw_latest = [raw_fff("2027-01-02T02:30:00+00:00")]
+        await cog._respect_breaks(guild, datetime(2026, 12, 25, 0, 12, tzinfo=UTC))
+        assert len(cog.bot.http.calls) == 1
+
+    asyncio.run(go())
+
+
 def test_the_next_date_post_mentions_the_break():
     brks = breaks.add([], date(2026, 11, 13), date(2026, 11, 27), "between franchises")
     cog = make(None, NS())
