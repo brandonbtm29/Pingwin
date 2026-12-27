@@ -38,6 +38,14 @@ class FolderSync:
     waiting_for: str  # what's still to come, in words ("" when idle)
     uptime: float  # seconds SyncThing has been running
     peers: tuple[float, ...]  # for each other device sharing the folder that's connected: seconds since it connected
+    me: str = ""  # the start of this PC's device ID (see short_id)
+    devices: tuple[str, ...] = ()  # the devices sharing the folder, the same way
+    connected: tuple[tuple[str, float], ...] = ()  # like peers, with whose connection it is
+
+
+def short_id(device_id: str) -> str:
+    """The first block of a SyncThing device ID: enough to tell a few PCs apart."""
+    return device_id.partition("-")[0][:7]
 
 
 @dataclass(frozen=True)
@@ -133,15 +141,23 @@ def summarize(status: dict, db: dict, connections: dict, devices: tuple[str, ...
     else:
         waiting = f"SyncThing is {state.replace('-', ' ') or 'busy'}"
     me = status.get("myID")
-    peers = []
+    peers: list[tuple[str, float]] = []
     for dev in devices:
         c = connections.get(dev) or {}
         if dev == me or not c.get("connected") or c.get("paused"):
             continue
         age = _since(str(c.get("startedAt", "")))
         if age is not None:
-            peers.append(age)
-    return FolderSync(idle, waiting, float(status.get("uptime") or 0), tuple(sorted(peers)))
+            peers.append((short_id(dev), age))
+    return FolderSync(
+        idle,
+        waiting,
+        float(status.get("uptime") or 0),
+        tuple(sorted(age for _, age in peers)),
+        short_id(str(me or "")),
+        tuple(short_id(d) for d in devices),
+        tuple(peers),
+    )
 
 
 async def folder_sync(folder_path: Path) -> FolderSync | None:

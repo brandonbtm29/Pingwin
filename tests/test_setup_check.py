@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 from pingwin import invite_url
+from pingwin.dashboard import setup_check
 from pingwin.dashboard.setup_check import Facts, checklist, summarize
 
 FRESH = Facts(
@@ -78,3 +79,12 @@ def test_role_steps_wait_for_a_server():
     steps = by_id(replace(FRESH, missing_roles=[]))
     assert steps["roles_ready"].status == "todo" and "in your server" in steps["roles_ready"].detail
     assert "in your server" in steps["gate"].detail
+
+
+def test_autostart_on_a_mac(monkeypatch, tmp_path):
+    monkeypatch.setattr(setup_check.sys, "platform", "darwin")
+    monkeypatch.setattr(setup_check.Path, "home", lambda: tmp_path)
+    launcher = setup_check.startup_launcher()
+    assert launcher.parent == tmp_path / "Library" / "LaunchAgents"
+    step = by_id(replace(DONE_ALL, autostart=False))["autostart"]
+    assert "scripts/macos/install_autostart.sh" in step.detail and "Windows" not in step.title

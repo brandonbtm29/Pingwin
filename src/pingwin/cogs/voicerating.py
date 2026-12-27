@@ -130,6 +130,8 @@ class VoiceRatings(commands.Cog):
     @tasks.loop(minutes=10)
     async def tidy(self) -> None:
         self.transcriber.unload_if_idle()
+        if not self.bot.is_active:  # only the answering PC writes to the shared state
+            return
         state = store.load(STATE)
         drafts = state.get("drafts", {})
         old = [k for k, d in drafts.items() if time.time() - d.get("at", 0) > KEEP_DRAFTS]

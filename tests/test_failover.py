@@ -6,9 +6,13 @@ from pingwin.failover import (
     SYNC_SETTLE,
     WARMUP_SECONDS,
     Lease,
+    entry_data,
     files_caught_up,
     parse_lease,
+    render_ask,
+    render_checkin,
     render_lease,
+    render_quiet,
     should_lead,
 )
 from pingwin.syncthing import FolderSync
@@ -77,7 +81,41 @@ def test_unlisted_pc_waits_behind_listed_ones():
     assert CFG.rank("SPARE-LAPTOP") == 3
     assert not lead(lease(BACKUP), extra, 5)
     assert lead(lease(extra), BACKUP, 5)
-    assert lead(lease(BACKUP), extra, 200)  # everyone listed is offline
+    assert not lead(lease(BACKUP), extra, 200)  # the main PC's turn first
+    assert lead(lease(BACKUP), extra, 241)  # everyone listed is offline
+
+
+def test_each_pc_down_the_list_waits_longer():
+    cfg = FailoverConfig(True, 1, 30, 120, pcs=("A", "B", "C"))
+    assert [cfg.takeover_wait(pc, "A") for pc in ("B", "C", "unlisted")] == [120, 240, 360]
+    assert [cfg.takeover_wait(pc, "b") for pc in ("A", "C")] == [120, 240]  # A is up first, if it's up
+    assert cfg.takeover_wait("C", None) == 360
+
+
+def test_asking_for_the_job_keeps_the_last_check_in():
+    text = render_lease(BACKUP, "backup #1", NOW, NOW, beat="b1", sync="ABCDEFG")
+    asked = parse_lease(render_ask(text, "BTM-NOVA", NOW), NOW + timedelta(seconds=50))
+    assert asked == Lease("FRIEND-PC", NOW, "b1", "ABCDEFG", ask="BTM-NOVA")
+    assert render_ask(text, "BTM-NOVA", NOW).startswith(text.splitlines()[0])
+
+
+def test_wait_for_the_pc_that_was_answering():
+    """Connected to another backup isn't enough: it may not have the answering PC's latest changes."""
+
+    def sync(*connected):
+        return FolderSync(True, "", 30, tuple(a for _, a in connected), "MAIN000", ("SECOND0", "LAPTOP0"), connected)
+
+    ready, why = files_caught_up(sync(("SECOND0", 600.0)), 1, False, "LAPTOP0")
+    assert not ready and "PC that was answering" in why
+    assert files_caught_up(sync(("SECOND0", 600.0), ("LAPTOP0", 20.0)), 1, False, "LAPTOP0")[0]
+    assert files_caught_up(sync(("SECOND0", 600.0)), 1, False, "UNKNOWN")[0]  # not shared with it directly
+
+
+def test_a_sleeping_laptop_isnt_an_alarm():
+    laptop = Node("LAPTOP", laptop=True)
+    assert entry_data(render_checkin(laptop, "1.0", NOW))["laptop"]
+    text = render_quiet("LAPTOP", "backup #2", NOW, laptop=True)
+    assert "asleep or away" in text and "⚠️" not in text and entry_data(text)["laptop"]
 
 
 def test_names_match_case_insensitively():

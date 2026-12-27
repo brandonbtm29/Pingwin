@@ -166,7 +166,7 @@ function renderStatus() {
   const banner = $("standby-banner");
   banner.hidden = state.active || !state.connected;
   banner.textContent = state.taking_back
-    ? `This PC is on standby. ${state.leader || "Another PC"} is answering in Discord until this PC's shared files are in sync (${state.taking_back}), then this PC takes over.`
+    ? `This PC is on standby. ${state.leader || "Another PC"} has the job in Discord. Before this PC takes over: ${state.taking_back}.`
     : `This PC is on standby. ${state.leader || "Another PC"} is answering in Discord. You can still change settings here; every PC picks them up.`;
 }
 
@@ -464,10 +464,11 @@ function renderPcs() {
     const checkin = state.lease_age !== null ? `, last check-in ${ago(state.lease_age)}` : "";
     if (state.active) {
       lp.append("This PC (", el("strong", {}, state.node), `) is answering${checkin}. Backups are standing by.`);
+      if (state.files_old) lp.append(" Its shared files may be out of date, so it pays nobody until they're in sync.");
     } else {
       lp.append(el("strong", {}, state.leader || "Nobody yet"), ` is answering${checkin}. This PC (`,
         el("strong", {}, state.node), state.taking_back
-          ? `) takes over as soon as its shared files are in sync: ${state.taking_back}.`
+          ? `) is getting ready to take over: ${state.taking_back}.`
           : ") is on standby and takes over if that stops.");
     }
   }
@@ -528,6 +529,8 @@ function checkinTag(name, leader, me) {
   const key = name.toLowerCase();
   if (!f.enabled || key === leader || !state.active) return null;
   const seen = Object.entries(f.checkins || {}).find(([n]) => n.toLowerCase() === key);
+  const away = (f.away || []).some((n) => n.toLowerCase() === key);
+  if (away && seen) return el("span", { class: "tag", title: "A laptop: it can take over when it's awake" }, `💤 asleep or away, last check-in ${ago(seen[1])}`);
   const quiet = (f.quiet || []).some((n) => n.toLowerCase() === key);
   if (!seen) return el("span", { class: `tag ${quiet ? "bad" : ""}`, title: "Standby PCs check in every 30 minutes" }, quiet ? "⚠️ not checking in" : "no check-in yet");
   return el("span", { class: `tag ${quiet ? "bad" : "ok"}`, title: "Standby PCs check in every 30 minutes" },

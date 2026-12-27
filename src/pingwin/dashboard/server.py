@@ -37,7 +37,7 @@ from aiohttp import web
 
 from .. import REPO_URL, __version__, invite_url, menus, store, updater
 from .. import zones as _zones
-from ..config import MENU_MODES, PROJECT_ROOT, ConfigError, MenuConfig, MenuRole, config_path, data_dir
+from ..config import MENU_MODES, PROJECT_ROOT, ConfigError, MenuConfig, MenuRole, config_path, data_dir, script
 from ..configedit import check_secret, save_dashboard, save_failover, save_roles, save_secrets, secret_changes
 from . import access, editing, tailscale
 from .auth import (
@@ -103,9 +103,9 @@ VIEWER: web.RequestKey[Any] = web.RequestKey("viewer", object)
 RECHECK_RETRY = 30  # seconds before asking Discord again when a session's role check couldn't be done
 LOGIN_COOKIE = "pingwin_login"  # ties the personal sign-in button to the page that showed it
 
-LOCKED_PAGE = """<!doctype html><meta charset="utf-8"><title>Pingwin</title>
+LOCKED_PAGE = f"""<!doctype html><meta charset="utf-8"><title>Pingwin</title>
 <body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5">
-<h1>🐧 Pingwin</h1><p>To open the dashboard, double-click <code>scripts\\open_dashboard.cmd</code>
+<h1>🐧 Pingwin</h1><p>To open the dashboard, open <code>{script("open_dashboard")}</code>
 in the Pingwin folder. It signs you in on this PC.</p></body>"""
 
 CSP = (
@@ -250,7 +250,7 @@ async def guard(request: web.Request, handler):
         if viewer is None:
             if request.path.startswith("/api/"):
                 msg = (
-                    "Not signed in. Reload the page." if public else "Not signed in. Open scripts\\open_dashboard.cmd."
+                    "Not signed in. Reload the page." if public else f"Not signed in. Open {script('open_dashboard')}."
                 )
                 return web.json_response({"error": msg}, status=401)
             if public:
@@ -640,6 +640,7 @@ def build_state(bot: Pingwin) -> dict[str, Any]:
         "lease_age": round(lease.age(now)) if lease else None,
         # On standby, waiting for shared files to sync before taking the job back: what for.
         "taking_back": (getattr(coord, "waiting_for", "") or None) if not bot.is_active else None,
+        "files_old": bool(getattr(bot, "files_old", False)),  # a laptop answering with files that may be out of date
         "connected": bot.gateway_connected,
         "latency_ms": round(latency * 1000) if latency and math.isfinite(latency) else None,
         "started_at": bot.started_at.isoformat(),
@@ -681,6 +682,7 @@ def build_state(bot: Pingwin) -> dict[str, Any]:
                     name: round((now - at).total_seconds()) for name, at in getattr(coord, "checkins", {}).items()
                 },
                 "quiet": list(getattr(coord, "quiet", [])),
+                "away": list(getattr(coord, "away", [])),  # laptops that are asleep, which is normal
             },
         },
         "menus": posted,

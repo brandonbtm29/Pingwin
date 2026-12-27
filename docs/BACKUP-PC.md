@@ -2,8 +2,9 @@
 
 A backup PC keeps Pingwin running when the main PC is off or its internet is down. Every PC runs
 Pingwin, but only one answers at a time. If the answering PC stops checking in for 2 minutes, the next
-PC in the list takes over. When the main PC comes back, it takes the job back as soon as SyncThing has
-brought it the backup's latest changes (usually within seconds), and the backup steps aside right away.
+PC in the list takes over. Each PC further down waits 2 minutes more, so the third one steps in after about 4.
+When the main PC comes back, it takes the job back as soon as SyncThing has brought it the backup's latest
+changes (usually within seconds): the backup stops first, then the main PC starts.
 
 A backup helps most when it's in **a different place on a different internet connection**, like a
 friend's house.
@@ -40,6 +41,8 @@ settings arrive and the backup's Pingwin goes on standby.
 
 Then make sure failover is on with a status channel (steps 1 and 2 below), and [test it](#5-test-it).
 
+> The installer is for Windows. For a Mac, see [A Mac as a backup](#a-mac-as-a-backup).
+
 The codes only contain SyncThing device and folder IDs, which aren't secret. Nothing is shared until you
 add the reply code.
 
@@ -61,6 +64,8 @@ This guide calls the PCs **MAIN-PC** and **FRIENDS-PC**. Use your own computers'
 3. [Share the settings folder](#3-share-the-settings-folder)
 4. [Install Pingwin on the backup PC](#4-install-pingwin-on-the-backup-pc)
 5. [Test it](#5-test-it)
+
+A Mac: [A Mac as a backup](#a-mac-as-a-backup)
 
 ---
 
@@ -163,7 +168,62 @@ next to its own name and *on standby* in the summary.
    `ACTIVE on FRIENDS-PC: took over from MAIN-PC (it went quiet)`, and the message in **#pingwin-status**
    should name the backup. Try a button in your role menu: it still works.
 3. Start Pingwin on the main PC again. As soon as its SyncThing folder is up to date, it takes the job back
-   (`took over from FRIENDS-PC (this PC is earlier in the list)`), and the backup returns to standby at once.
+   (`handed over by the other PC`), and the backup returns to standby just before.
+
+## A Mac as a backup
+
+A Mac can be a backup PC, also a MacBook that sleeps and travels. Put it last in the list.
+
+### Set it up
+1. **Install the tools:** Python 3.11, 3.12 or 3.13 ([python.org](https://www.python.org/downloads/) or Homebrew),
+   Git (`xcode-select --install`) and [SyncThing](https://syncthing.net/downloads/).
+2. **Accept the shared settings folder** in SyncThing, and wait until it's **Up to Date**. Share it with **every**
+   PC that runs Pingwin, not only the main one. Otherwise, while the main PC is off, the other backup and the Mac
+   can't send each other changes.
+3. **Get the code and set it up.** In Terminal, in the folder where you want it:
+   ```
+   git clone https://github.com/brandonbtm29/Pingwin.git
+   Pingwin/scripts/macos/setup.sh
+   ```
+   It asks for the settings folder, a name, and whether it's a laptop. Pick a name yourself: a Mac's own name can
+   change with the network it's on. Nothing starts yet.
+4. **Add the name to the end of the PC list** on the PCs & failover tab.
+5. **Start it:** `scripts/macos/start_hidden.sh`. The log (`logs/pingwin.log`) should say
+   `STANDBY on MY-MAC: MAIN-PC is active`.
+
+### The scripts
+All are in `scripts/macos`:
+
+| Script | What it does |
+|---|---|
+| `setup.sh` | Installs Pingwin in its own folder and writes this Mac's `.env` |
+| `start_hidden.sh` | Starts Pingwin in the background |
+| `run_pingwin.sh` | Installs the newest release, then runs Pingwin in this window |
+| `install_autostart.sh` | Starts Pingwin in the background each time you sign in |
+| `remove_autostart.sh` | Undoes that |
+| `open_dashboard.sh` | Opens the dashboard, starting Pingwin first if needed |
+| `make_app.sh` | Makes a **Pingwin Dashboard** app in your Applications folder that does the same |
+| `stop_pingwin.sh` | Stops Pingwin on this Mac |
+
+### Sleep and travel
+Setup asks if the Mac is a laptop (`PINGWIN_LAPTOP=yes` in `.env`). Then:
+
+- **Asleep, it can't take over.** Its line in the status channel says *💤 asleep or away*, which isn't an alarm. On
+  power it doesn't idle to sleep while it's the one answering. On battery or with the lid closed it sleeps as usual,
+  and if the other PCs are down too, nobody answers.
+- **Waking up, it's on standby** until it has looked at the status channel, even if it was answering before.
+- **It hands the job back** within seconds of a PC higher in the list being ready. If it's asleep at that moment, the
+  PC takes over once the laptop has been quiet for 2 minutes.
+- **If it can't tell who's answering, it stays silent.** That's when failover is switched off or it can't see the
+  status channel. Other PCs answer on their own in that case.
+- **Its files may be out of date** if it was asleep or offline when the other PCs went down. It takes over anyway, and
+  may then repeat a reminder or a post that another PC already sent. It never pays attendance in that state: the
+  payout buttons say so, and events aren't closed until a PC with current files is back in touch. To keep it on
+  standby instead, set `PINGWIN_TAKE_OVER_WITH_OLD_FILES=no` in `.env` and restart Pingwin.
+
+### Can two PCs ever answer at once?
+Not through sleep, lost internet or a handover: the answering PC goes silent before another may start. Discord has no
+real lock, though, so a message that was already on its way when a laptop fell asleep can still arrive late.
 
 ## Good to know
 
@@ -196,7 +256,7 @@ next to its own name and *on standby* in the summary.
   (read-only, through SyncThing's local API). If the backup PC is off, there's nothing to wait for. If
   SyncThing can't say (for example, it isn't running), it waits 3 minutes instead. Meanwhile its dashboard
   says what it's waiting for.
-- **More PCs:** add more names to the list. Each one waits its turn.
+- **More PCs:** add more names to the list. Each one waits its turn: 2 minutes for the next one, 4 for the one after.
 - **Removing a backup:**
   - On the backup: double-click **`Uninstall-Pingwin.cmd`** in its Pingwin folder. It takes the PC off the
     list, stops syncing, and removes Pingwin (and SyncThing, if the installer added it), asking first.

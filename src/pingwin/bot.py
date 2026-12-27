@@ -20,7 +20,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import syncmerge, updater
+from . import keepawake, syncmerge, updater
 from .config import (
     PROJECT_ROOT,
     Config,
@@ -54,8 +54,8 @@ EXTENSIONS = (
 )
 
 SYNC_STATE = PROJECT_ROOT / ".synced-commands.json"  # per PC; remembers what Discord already has
-EXIT_RESTART = 3  # scripts/run_pingwin.cmd pulls updates and restarts right away
-EXIT_STOP = 5  # scripts/run_pingwin.cmd stops instead of restarting
+EXIT_RESTART = 3  # scripts/run_pingwin (.cmd or .sh) pulls updates and restarts right away
+EXIT_STOP = 5  # scripts/run_pingwin (.cmd or .sh) stops instead of restarting
 
 # Discord errors meaning "another Pingwin already answered" or "too late to answer".
 ALREADY_HANDLED = {40060, 10062}
@@ -105,6 +105,11 @@ class Pingwin(commands.Bot):
     @property
     def is_active(self) -> bool:
         return self.coordinator.active
+
+    @property
+    def files_old(self) -> bool:
+        """This laptop took over with shared files that may be out of date (see failover.py): don't pay anyone."""
+        return bool(getattr(self.coordinator, "files_old", False))
 
     # ----- startup -------------------------------------------------------
     async def setup_hook(self) -> None:
@@ -190,6 +195,7 @@ class Pingwin(commands.Bot):
                 pass
 
     async def close(self) -> None:
+        keepawake.update(False)
         await self.dashboard.stop()
         await super().close()
 
@@ -231,6 +237,8 @@ class Pingwin(commands.Bot):
             except Exception:
                 log.exception("Failover check-in failed")
                 await self.coordinator.after_error()
+            if self.node.laptop:
+                keepawake.update(self.is_active)
 
             if self.is_active and time.monotonic() >= next_conflict_check:
                 next_conflict_check = time.monotonic() + CONFLICT_CHECK_SECONDS

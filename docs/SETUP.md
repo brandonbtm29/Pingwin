@@ -4,7 +4,8 @@ This guide takes you from nothing to a working Pingwin in about 20 minutes. You 
 how to code. You'll create the bot in Discord, install it on a Windows PC that stays on, and finish
 the setup in Pingwin's dashboard.
 
-> **Mac or Linux?** Pingwin runs there too, but the helper scripts are for Windows. See
+> **Mac?** A Mac as a backup PC has its own scripts: see [A Mac as a backup](BACKUP-PC.md#a-mac-as-a-backup).
+> **Linux?** Pingwin runs there too, but without helper scripts. See
 > [Running without the scripts](#running-without-the-scripts).
 
 **Contents**

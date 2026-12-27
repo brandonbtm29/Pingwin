@@ -29,3 +29,4 @@ Thumbs.db
 /.dashboard-sessions.json
 /state/
 /models/
+/.pingwin-runner.pid
