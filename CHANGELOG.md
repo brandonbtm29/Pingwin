@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.54.0 (not released yet)
+## 0.54.0 (2026-12-28)
 - **A Mac can be a backup PC.** `scripts/macos/` has what the Windows scripts do: set up, start in the background,
   update before starting, start at sign-in, open the dashboard and stop, plus a Pingwin Dashboard app. See *A Mac as
   a backup* in docs/BACKUP-PC.md.
