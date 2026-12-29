@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.54.0 (not released yet)
+- **A Mac can be a backup PC.** `scripts/macos/` has what the Windows scripts do: set up, start in the background,
+  update before starting, start at sign-in, open the dashboard and stop, plus a Pingwin Dashboard app. See *A Mac as
+  a backup* in docs/BACKUP-PC.md.
+- **Laptops.** A backup that sleeps and travels (`PINGWIN_LAPTOP=yes` in its `.env`) stays silent whenever it can't
+  tell who's answering, and its line in the status channel says *💤 asleep or away* instead of raising an alarm. While
+  it answers and is plugged in, a Mac doesn't idle to sleep. If it takes over with shared files that may be out of
+  date, it pays no attendance until they're in sync (`PINGWIN_TAKE_OVER_WITH_OLD_FILES=no` keeps it on standby).
+- **Backups take their turn.** With three or more PCs, all backups waited equally long, so the last one in the list
+  could take over before the one ahead of it. Each PC further down now waits that long again.
+- **Two PCs no longer overlap at a handover.** The returning PC asks for the job, the answering one stops, and only
+  then hands it over (a second or two). If it doesn't reply, the returning PC waits until it must have gone silent.
+- **Waking up or losing the internet doesn't leave a PC answering.** It goes silent by itself before another PC may
+  take over, and time asleep counts.
+- **Taking the job back waits for the right PC's files**: those of the PC that was answering, not of any connected PC.
+
 ## 0.53.0 (2026-12-24)
 - **PCs install releases, not every push.** Pingwin now updates only to signed version tags (like `v0.53.0`) on
   GitHub's `main` branch, so unfinished work there never reaches a running PC, and tests can pass before anyone

@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import socket
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,7 +65,8 @@ log = logging.getLogger("pingwin.config")
 SECRET_NAME = re.compile(r"DISCORD_TOKEN|PINGWIN_GUILD_ID|[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|ID)")
 UNSAFE_PREFIXES = (
     "GIT_", "PYTHON", "PIP_", "LD_", "DYLD_", "SSL_", "SSH_", "REQUESTS_", "CURL_", "HTTP", "NODE_", "NPM_",
-    "PINGWIN_DATA", "PINGWIN_CONFIG", "PINGWIN_NODE", "PINGWIN_DASHBOARD", "PINGWIN_SYNCTHING",
+    "PINGWIN_DATA", "PINGWIN_CONFIG", "PINGWIN_NODE", "PINGWIN_LAPTOP", "PINGWIN_TAKE",
+    "PINGWIN_DASHBOARD", "PINGWIN_SYNCTHING",
 )  # fmt: skip
 
 
@@ -132,16 +134,32 @@ def load_secrets() -> list[str]:
     return changed
 
 
+def script(name: str) -> str:
+    """Where one of the helper scripts is on this PC, for messages: script("open_dashboard")."""
+    return f"scripts/macos/{name}.sh" if sys.platform == "darwin" else f"scripts\\{name}.cmd"
+
+
 @dataclass(frozen=True)
 class Node:
     """This PC's identity when several PCs run Pingwin."""
 
     name: str
+    laptop: bool = False  # it sleeps and travels: stay silent whenever it can't tell who's answering
+    old_files_ok: bool = True  # a laptop whose shared files may be out of date takes over anyway
+
+
+def _yes(name: str, default: bool) -> bool:
+    value = os.environ.get(name, "").strip().casefold()
+    return value in ("1", "yes", "true", "on") if value else default
 
 
 def load_node() -> Node:
     name = os.environ.get("PINGWIN_NODE", "").strip() or socket.gethostname()
-    return Node(name=name[:40])
+    return Node(
+        name=name[:40],
+        laptop=_yes("PINGWIN_LAPTOP", False),
+        old_files_ok=_yes("PINGWIN_TAKE_OVER_WITH_OLD_FILES", True),
+    )
 
 
 @dataclass(frozen=True)
@@ -238,6 +256,14 @@ class FailoverConfig:
             if name.casefold() == key:
                 return i
         return len(self.pcs) + 1
+
+    def takeover_wait(self, me: str, holder: str | None) -> int:
+        """Seconds the answering PC must be quiet before `me` takes over. Every listed PC that goes before `me`
+        gets its turn first."""
+        rank = self.rank(me)
+        gone = holder.casefold() if holder else None
+        first = [p for p in self.pcs[: rank - 1] if p.casefold() not in (gone, me.casefold())]
+        return self.takeover_after_seconds * (1 + len(first))
 
     def describe(self, pc: str) -> str:
         rank = self.rank(pc)

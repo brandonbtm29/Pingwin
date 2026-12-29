@@ -9,6 +9,7 @@ Public repo (MIT): a self-hosted Discord bot for a friends' server (opt-in ping 
 
 ## Keep standby PCs quiet
 - Only the active PC acts (`failover.py`; `syncthing.py` checks the shared settings folder is current before a PC takes the job back). Slash commands and buttons are already gated.
+- `tests/test_three_pcs.py` plays out sleeps, crashes and lost connections with three PCs in simulated time and checks that two never answer at once. Run it after any change to `failover.py`.
 - Anything on a timer (reminders, polls, stream checks) must check `bot.is_active` first.
 - Acknowledge an interaction (`defer` / `send_message`) before doing the work, so if two PCs ever overlap only one acts.
 
@@ -16,7 +17,7 @@ Public repo (MIT): a self-hosted Discord bot for a friends' server (opt-in ping 
 - `src/pingwin/bot.py` loads the features (`EXTENSIONS`), syncs slash commands and runs housekeeping (failover check-ins, settings reload, update checks). Each feature is a cog in `src/pingwin/cogs/` with its own slash commands.
 - `config.py` (where settings live; `config.toml` + token), `features.py` (the settings schema, shared by loading, validation and the dashboard forms), `configedit.py` (edits `config.toml` keeping comments), `store.py` / `menus.py` / `movies.py` (JSON state in the shared settings folder's `state/`), `persona.py` + `personas/*.toml` (all user-facing wording), `updater.py` (self-update), `pairing.py` (pairing a backup PC through SyncThing).
 - `dashboard/`: the local web dashboard (`server.py`, `auth.py`, `access.py`, `editing.py`, `setup_check.py`, `tailscale.py` for publishing it with Tailscale Funnel, `static/`).
-- `scripts/`: the Windows launch, install, autostart and stop scripts (`run_pingwin.cmd` installs the newest release before starting).
+- `scripts/`: the Windows launch, install, autostart and stop scripts (`run_pingwin.cmd` installs the newest release before starting). `scripts/macos/`: the same for a Mac, plus the dashboard app.
 
 ## Adding a feature
 A new cog in `src/pingwin/cogs/`, added to `EXTENSIONS` in `bot.py`; user-facing text goes in the persona files with a fallback in `DEFAULT_MESSAGES` (`persona.py`); its settings go in the `features.py` schema; a line in `CHANGELOG.md`; tests in `tests/`.
@@ -28,7 +29,7 @@ pip install pre-commit && pre-commit install
 pytest
 ruff check src tests && ruff format src tests     # line length 120
 ```
-CI runs the tests on Linux and Windows with Python 3.11 to 3.13, plus a gitleaks scan. Don't start the bot or the dashboard without saying so: a second running copy joins the failover group.
+CI runs the tests on Linux, Windows and macOS with Python 3.11 to 3.13, plus a gitleaks scan. Don't start the bot or the dashboard without saying so: a second running copy joins the failover group.
 
 ## Commits and releases
 - Every commit on `main` must be SSH-signed with a key listed in `.github/allowed_signers`: GitHub refuses unsigned commits on `main`, and PCs only install releases whose tag is signed that way. Don't disable signing. Merge pull requests locally with a signed merge commit (see `CONTRIBUTING.md`), never on GitHub's website.

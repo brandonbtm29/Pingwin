@@ -35,6 +35,7 @@ class FakeMessage:
 
     async def edit(self, content):
         self.content, self.edited_at = content, self.clock.now
+        return self
 
     async def delete(self):
         self.channel.messages.remove(self)
@@ -82,7 +83,22 @@ def make_pc(name, channel):
         return coord.sync
 
     coord._folder_sync = folder_sync
+
+    async def pause(_):
+        await asyncio.sleep(0)  # these tests move the clock themselves
+
+    coord._pause = pause
     return coord
+
+
+def hand_over(main, backup):
+    """What happens within a few seconds: main asks, the backup stops and hands over, main answers."""
+    run(main.tick())
+    assert backup.active and not main.active
+    run(backup.tick())
+    assert not backup.active and not main.active
+    run(main.tick())
+    assert main.active and not backup.active
 
 
 @pytest.fixture
@@ -123,7 +139,9 @@ def wait_for_takeback(clock, main, backup):
         clock.advance(30)
         waited += 30
         run(main.tick(), backup.tick())
-        assert main.active != backup.active  # exactly one answers at every step
+        assert not (main.active and backup.active)  # never both, at every step
+        if not backup.active:
+            run(main.tick())  # just handed over
         assert waited <= WARMUP_SECONDS + 60
     return waited
 
@@ -176,7 +194,7 @@ def test_simultaneous_start_converges_to_one(world):
         await asyncio.gather(main.tick(), backup.tick())
 
     asyncio.run(both())
-    assert len(status(channel)) == 2
+    assert not (main.active and backup.active)
     clock.advance(30)
     run(main.tick(), backup.tick())
     clock.advance(30)
@@ -327,10 +345,8 @@ def test_main_takes_back_as_soon_as_syncthing_catches_up(world):
     assert main.catching_up and main.waiting_for == "SyncThing has 2 files to bring over"
     main.sync = FolderSync(True, "", 3600, (605.0,))  # ...and now they're here
     clock.advance(CATCH_UP_TICK)
-    run(main.tick())
-    assert main.active and main.waiting_for == "" and not main.catching_up
-    run(backup.tick())
-    assert not backup.active and len(status(channel)) == 1
+    hand_over(main, backup)
+    assert main.waiting_for == "" and not main.catching_up and len(status(channel)) == 1
 
 
 def test_main_takes_back_at_once_when_the_backup_pc_is_off(world):
@@ -340,7 +356,32 @@ def test_main_takes_back_at_once_when_the_backup_pc_is_off(world):
     clock.advance(30)
     main.sync = FolderSync(True, "", 64, ())  # SyncThing has been up a minute and found no other PC
     run(main.tick())
+    assert not main.active  # it may still be answering: asked it to hand over
+    clock.advance(60)
+    run(main.tick())
+    assert not main.active
+    clock.advance(31)  # no answer, and by now it must have gone silent by itself
+    assert not backup.active
+    run(main.tick())
     assert main.active
+
+
+def test_a_backup_that_went_quiet_long_ago_is_replaced_at_once(world):
+    clock, channel, main, backup = world
+    run(backup.tick())
+    clock.advance(600)
+    main.sync = FolderSync(True, "", 64, ())
+    run(main.tick())
+    assert main.active
+
+
+def test_a_backup_on_an_older_version_cant_hand_over(world):
+    """Before 0.54 a PC steps aside only when it sees another name in the status message."""
+    clock, channel, main, backup = world
+    run(channel.send(f'{failover.HEADER}: old words\n-# lease:{{"node":"FRIEND-PC"}}'))
+    main.sync = FolderSync(True, "", 3600, (600.0,))
+    run(main.tick())
+    assert main.active and '"node":"BTM-NOVA"' in status(channel)[0].content
 
 
 def test_main_waits_while_syncthing_looks_for_the_backup(world):
@@ -355,32 +396,43 @@ def test_main_waits_while_syncthing_looks_for_the_backup(world):
     assert backup.active and not main.active
     main.sync = FolderSync(True, "", 35, (15.0,))
     clock.advance(CATCH_UP_TICK)
-    run(main.tick())
-    assert main.active
+    hand_over(main, backup)
 
 
-def test_backup_steps_aside_the_moment_main_takes_over(world):
+def test_backup_hands_over_the_moment_main_asks(world):
     clock, channel, main, backup = world
     run(backup.tick())
     main.sync = FolderSync(True, "", 3600, (600.0,))
     clock.advance(30)
+    before = status(channel)[0].content
     run(main.tick())
-    assert main.active and backup.active  # both, until the backup hears about it...
-    lease = status(channel)[0]
+    asked = status(channel)[0].content
+    assert backup.active and not main.active and '"ask":"BTM-NOVA"' in asked
 
     async def go():
         backup.lease_edited("hello")  # not a status message
-        main.lease_edited(lease.content)  # its own edit
-        assert not backup._wake.is_set() and not main._wake.is_set()
-        backup.lease_edited(lease.content)  # Discord tells the backup the message now names the main PC
+        backup.lease_edited(before)  # its own check-in
+        assert not backup._wake.is_set()
+        backup.lease_edited(asked)  # Discord tells the backup that main is asking
         assert backup._wake.is_set()
         await asyncio.wait_for(backup.sleep(30), 1)  # so it doesn't wait out its 30 seconds...
-        await backup.tick()  # ...and steps aside straight away
-        assert not backup.active and main.active
-        backup.lease_edited(lease.content)  # on standby: nothing to do
+        await backup.tick()  # ...and hands over straight away
+        assert not backup.active and not main.active
+        main.lease_edited(status(channel)[0].content)
+        assert main._wake.is_set()
+        await main.tick()
+        assert main.active
+        backup.lease_edited(status(channel)[0].content)  # on standby: nothing to do
         assert not backup._wake.is_set()
 
     asyncio.run(go())
+
+
+def test_it_stops_the_moment_another_pc_has_the_job(world):
+    clock, channel, main, backup = world
+    run(backup.tick())
+    backup.lease_edited(f'{failover.HEADER}\n-# lease:{{"node":"BTM-NOVA"}}')
+    assert not backup.active and backup._wake.is_set()
 
 
 def test_standby_checks_often_only_while_catching_up(world):

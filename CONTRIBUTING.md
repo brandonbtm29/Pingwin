@@ -34,7 +34,7 @@ pytest
 ruff check src tests && ruff format src tests
 ```
 
-CI runs the tests on Linux and Windows with Python 3.11 to 3.13, plus a gitleaks secret scan.
+CI runs the tests on Linux, Windows and macOS with Python 3.11 to 3.13, plus a gitleaks secret scan.
 
 ## Signing commits
 

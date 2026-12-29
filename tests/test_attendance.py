@@ -702,3 +702,19 @@ def test_a_mod_approves_each_payout(tmp_path, monkeypatch):
         assert said == ["That's for mods and the event's host."]
 
     asyncio.run(go())
+
+
+def test_a_laptop_with_old_lists_pays_nobody(monkeypatch):
+    """It took over while asleep during the outage: someone may have been paid that it doesn't know about."""
+    from types import SimpleNamespace
+
+    award = {"amount": 10, "status": "waiting"}
+    state = {"sessions": {"1-2": {"name": "Movie", "finalized": True, "awards": {"5": award}}}}
+    monkeypatch.setattr(att.store, "load", lambda _: state)
+    monkeypatch.setattr(att.store, "save", lambda *_: pytest.fail("saved"))
+    cog = att.Attendance.__new__(att.Attendance)
+    cog.bot = SimpleNamespace(files_old=True, home_guild=SimpleNamespace(id=1))
+    for op in ("pay", "skip"):
+        assert asyncio.run(cog._decide("1-2", op, "a mod")) == att.OLD_FILES
+    assert asyncio.run(cog._change("1-2", "5", "pay")) == att.OLD_FILES
+    assert award["status"] == "waiting"

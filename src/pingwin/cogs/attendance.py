@@ -37,6 +37,12 @@ LONGEST = 8 * 3600  # no event runs longer than this
 KEEP_DAYS = 120
 CODE_LETTERS = "ACDEFHJKMNPRTVWXY"  # no look-alikes
 
+# A laptop that took over with out-of-date lists can't tell what's been paid already.
+OLD_FILES = (
+    "Nothing changed: I'm running on a laptop whose lists may be out of date, so I can't tell what's been paid. "
+    "Try again once another PC is back."
+)
+
 
 # --------------------------------------------------------------------- pure helpers (tested)
 def threshold(min_minutes: int, duration_s: float) -> float:
@@ -417,7 +423,7 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
                     and now - s.get("last_voice", s["started_at"]) > EMPTY_ENDS_AFTER
                 )
             )
-            if over:
+            if over and not getattr(self.bot, "files_old", False):  # else a PC with current files ends it
                 await self.finalize(guild, key, s, now)
                 changed = True
 
@@ -648,6 +654,8 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
         a = s.setdefault("approval", {})
         if a.get("state") in ("paid", "skipped"):
             return f"Already {a['state']} by {a.get('by', 'a mod')}."
+        if getattr(self.bot, "files_old", False):
+            return OLD_FILES
         cur = self.cfg.currency or "Frumples"
         a.update(by=by, at=time.time())
         if op == "pay":
@@ -710,6 +718,8 @@ class Attendance(commands.GroupCog, group_name="attendance", group_description="
         s = state.get("sessions", {}).get(key)
         if s is None or guild is None:
             return "I can't find that event."
+        if s.get("finalized") and getattr(self.bot, "files_old", False):
+            return OLD_FILES
         if action == "add":
             if uid in s["removed"]:
                 s["removed"].remove(uid)

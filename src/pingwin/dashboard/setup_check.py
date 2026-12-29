@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import invite_url, menus, updater
-from ..config import PROJECT_ROOT
+from ..config import PROJECT_ROOT, script
 
 if TYPE_CHECKING:
     import discord
@@ -36,7 +36,7 @@ class Facts:
     failover_enabled: bool
     failover_ready: bool
     auto_updates: bool
-    autostart: bool | None  # None = can't tell (not Windows)
+    autostart: bool | None  # None = can't tell (not Windows or a Mac)
 
 
 @dataclass
@@ -149,11 +149,12 @@ def checklist(f: Facts) -> list[Step]:
         steps.append(
             Step(
                 "autostart",
-                "Start Pingwin with Windows",
+                "Start Pingwin when you sign in" if sys.platform == "darwin" else "Start Pingwin with Windows",
                 DONE if f.autostart else OPTIONAL,
                 "Pingwin starts when you sign in to this PC."
                 if f.autostart
-                else "Double-click scripts\\install_autostart.cmd so Pingwin starts in the background after a reboot.",
+                else f"{'Run' if sys.platform == 'darwin' else 'Double-click'} {script('install_autostart')} so "
+                "Pingwin starts in the background after a reboot.",
                 required=False,
             )
         )
@@ -195,7 +196,9 @@ async def _cached(name: str, seconds: float, fn) -> Any:
 
 
 def startup_launcher() -> Path | None:
-    """Where scripts\\install_autostart.cmd puts its launcher (Windows only)."""
+    """Where the install_autostart script puts its launcher (Windows and Mac)."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "LaunchAgents" / "io.github.brandonbtm29.pingwin.plist"
     appdata = os.environ.get("APPDATA")
     if sys.platform != "win32" or not appdata:
         return None
