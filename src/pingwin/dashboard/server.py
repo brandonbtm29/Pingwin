@@ -1341,7 +1341,7 @@ async def get_movies(request: web.Request) -> web.Response:
                 "series": name,
                 "items": items,
                 "queue": _queue_json(state.get(slug(name), {}), lib),
-                "schedule": _schedule_json(next((x for x in all_series if x.name == name), None), state, bot),
+                "schedule": _schedule_json(next((x for x in all_series if x.name == name), None), state, bot, cog),
             }
         )
     from .. import imdblists
@@ -1356,7 +1356,10 @@ async def get_movies(request: web.Request) -> web.Response:
         for lid, lst in sorted(lib.get("imdb_lists", {}).items(), key=lambda kv: kv[1].get("name", "").casefold())
     ]
     pending = [
-        {k: r.get(k) for k in ("id", "kind", "series", "data", "by_name", "at")}
+        {
+            **{k: r.get(k) for k in ("id", "kind", "series", "data", "by_name", "at")},
+            "can_hold": cog.can_hold(r) if hasattr(cog, "can_hold") else False,  # "Skipped till next week"
+        }
         for r in lib["pending"].values()
         if r.get("status") == "pending" and (mod or str(r.get("by")) == str(viewer.user_id))
     ]
@@ -1777,8 +1780,9 @@ async def post_movie_review(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": msg})
 
 
-def _schedule_json(s, state: dict[str, Any], bot) -> dict[str, Any] | None:
-    """A series' showtime, its next showing (past any break) and its breaks, for the movie pages."""
+def _schedule_json(s, state: dict[str, Any], bot, cog=None) -> dict[str, Any] | None:
+    """A series' showtime, its next showing (past any break), its breaks and a movie held over from a
+    skipped week, for the movie pages."""
     from datetime import datetime as _dt
 
     from .. import breaks
@@ -1795,7 +1799,13 @@ def _schedule_json(s, state: dict[str, Any], bot) -> dict[str, Any] | None:
     for b in breaks.upcoming(brks, now.date()):
         back = breaks.next_showing(showtime, _dt.fromisoformat(b["until"]).replace(tzinfo=tz), brks)
         out.append({**b, "text": breaks.describe(b, back), "now": b["from"] <= now.date().isoformat()})
-    return {"showtime": showtime, "next": nxt.isoformat() if nxt else None, "breaks": out}
+    held = cog.held_movie(s) if hasattr(cog, "held_movie") else None
+    return {
+        "showtime": showtime,
+        "next": nxt.isoformat() if nxt else None,
+        "breaks": out,
+        "held": {"title": held[0]["title"], "date": held[1].date().isoformat()} if held else None,
+    }
 
 
 def _queue_json(data: dict[str, Any], lib: dict[str, Any]) -> dict[str, Any] | None:
@@ -2051,6 +2061,8 @@ async def post_movie_admin(request: web.Request) -> web.Response:
         op = _str(payload, "op", 10)
         if op == "end":
             msg = cog.end_break(s, viewer.name)
+        elif op == "release":
+            msg = await cog.release_held(s, viewer.name)
         elif op == "add":
             from datetime import datetime as _dt
 
@@ -2201,6 +2213,7 @@ async def post_movie_admin(request: web.Request) -> web.Response:
             custom=custom,
             starter=str(payload.get("starter") or "").strip() if "starter" in payload else None,
             rate=payload["rate"] if isinstance(payload.get("rate"), bool) else None,
+            later=payload.get("later") is True,
         )
         return web.json_response({"ok": True, "message": msg})
     raise ApiError("Unknown action")

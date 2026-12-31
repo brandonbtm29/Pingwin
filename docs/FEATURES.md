@@ -279,7 +279,7 @@ Passing `hours` still overrides it.
 **Polls that post themselves:** tick *Post the next poll by itself* on a series with a showtime. *Post the next
 poll* minutes after showtime (90 by default), once a movie mod has answered that night's
 [did it happen?](#did-movie-night-happen) card, Pingwin posts next week's poll the way *Automatic polls pick* says,
-closing at the next showtime. Not after a week off, not while a poll is already running, and not for franchise
+closing at the next showtime. Not after a week off, not while a poll is already running, not while a movie is held for the next showing, and not for franchise
 queues. Turning it on starts with the next showing.
 
 | Command | What |
@@ -299,7 +299,7 @@ queues. Turning it on starts with the next showing.
 | `/pingwin movie endpoll series` | End the running poll now |
 | `/pingwin movie swap series old new` | Movie mods and whoever started the poll: swap a movie in the running poll for a watchlist movie, or any title you type (its voters get a DM). The dashboard's **Swap a movie** does the same |
 | `/pingwin movie skip series [weeks] [starting] [reason]` | Movie mods: skip showings (a week off, or a break between franchises; up to 26). `starting` is a date like `11/13`, `Nov 13` or `friday` (default the next showing) |
-| `/pingwin movie unskip series` | Movie mods: end a break early |
+| `/pingwin movie unskip series` | Movie mods: end a break early, or let go of a movie [held over](#did-movie-night-happen) from a skipped week |
 
 What you control (all on the dashboard):
 
@@ -341,6 +341,12 @@ pages):
 - **Which movie did we watch?** picks another movie (or *Something else…* to type one) and logs that one
   instead.
 - **We skipped it** leaves the history alone, and a franchise part stays next in line for the following week.
+- **Skipped till next week** also leaves the history alone, and keeps that movie for the next showing (after any
+  break). Reminders name it, its own card comes when it starts, and the next automatic poll waits until that card is
+  answered. A poll that's already running for that night stays open one showing longer, votes included (Pingwin edits
+  the closing time, without a ping). To undo it, use `/pingwin movie unskip` or **Let it go** under the series' next
+  showing on the movie pages. The button isn't there when Pingwin doesn't know the movie, for a series without a
+  showtime, or for franchise queues, where a skipped part stays next anyway.
 - **Who rates first?** (optional) picks who Pingwin pings first when the Rate it button goes up.
 
 On the movie pages, movie mods see a warning at the top while a night's card is waiting, with **Post the Rate it

@@ -137,6 +137,10 @@ class NightsMixin:
         lib = movies.load()
         if any(e.get("date") == day and e.get("series") == s.name for e in lib["history"]):
             return  # a mod already logged that night
+        if expected:
+            self._held_settled(
+                s, expected["title"], expected.get("year"), night=day
+            )  # this night's movie is settled (say, with /movie tonight)
         await self._night_request(s, day, expected=expected, why=why, show_end=show_end)
 
     def _pending_night(self, lib: dict[str, Any], s, day: str) -> dict[str, Any] | None:
@@ -231,7 +235,12 @@ class NightsMixin:
         if exp:
             lines.append(
                 f"Once it's over, confirm it: that adds it to the history{rate}. Watched something else? Pick it "
-                "from the list. Didn't happen? Click **We skipped it**."
+                "from the list. Didn't happen? Click **We skipped it**"
+                + (
+                    ", or **Skipped till next week** to keep this movie for the next one."
+                    if self.can_hold(req)
+                    else "."
+                )
             )
         else:
             lines.append(f"Which movie was it? Picking one adds it to the history{rate}.")
@@ -254,6 +263,8 @@ class NightsMixin:
             view.add_item(RequestButton(req["id"], "ok", label=f"Yes, we watched {exp['title']}"[:80]))
         view.add_item(NightPick(req["id"], options))
         view.add_item(RequestButton(req["id"], "no", label="We skipped it"))
+        if self.can_hold(req):
+            view.add_item(RequestButton(req["id"], "later"))
         if self.cfg.rate:
             view.add_item(StarterPick(req["id"]))
         return embed, view
@@ -376,6 +387,16 @@ class NightsMixin:
                 "votes": None,
                 "movie": await self._card_movie(nxt["title"], nxt.get("year"), nxt.get("imdb_id")),
                 "why": f"Part {part} of {total} of {name}",
+            }
+        held = self.held_movie(s, "waiting", "asked")
+        if held is not None and held[1].date() == start.astimezone(self.bot.features.tz).date():
+            h = held[0]
+            return {
+                "line": f"🍿 Tonight: **{h['title']}**{_yr(h)}, held over from a skipped week.",
+                "nudge": "",
+                "votes": None,
+                "movie": await self._card_movie(h["title"], h.get("year"), h.get("imdb_id")),
+                "why": "Held over from a skipped week",
             }
         polls = await self._read_polls(s, start - timedelta(days=15))
         st = voicewatch.standings(polls, (start - timedelta(days=7)).timestamp())

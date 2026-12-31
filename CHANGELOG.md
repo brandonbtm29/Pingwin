@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.55.0 (2026-12-30)
+- **"Skipped till next week" on the "did movie night happen?" card.** Next to *We skipped it*, in Discord and on the
+  movie pages. Nothing joins the history, and the movie is kept for the next showing (past any break). The next
+  automatic poll waits until that night is answered, event reminders name the movie, and the mods get its card when it
+  starts. A poll that's already running for that night stays open one showing longer and keeps its votes. To undo it:
+  `/pingwin movie unskip`, or **Let it go** under the series' next showing on the movie pages.
+
 ## 0.54.0 (2026-12-28)
 - **A Mac can be a backup PC.** `scripts/macos/` has what the Windows scripts do: set up, start in the background,
   update before starting, start at sign-in, open the dashboard and stop, plus a Pingwin Dashboard app. See *A Mac as
