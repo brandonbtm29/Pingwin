@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **Post a message as Pingwin.** `python -m pingwin.say --channel NAME --file note.txt`, on the PC that's answering,
+  shows the message; running it again with the code it gives posts exactly that. It never pings anyone, and signed-in
+  admins can't use it from outside the PC. See *Posting a message as Pingwin* in docs/FEATURES.md.
+
 ## 0.54.0 (2026-12-28)
 - **A Mac can be a backup PC.** `scripts/macos/` has what the Windows scripts do: set up, start in the background,
   update before starting, start at sign-in, open the dashboard and stop, plus a Pingwin Dashboard app. See *A Mac as

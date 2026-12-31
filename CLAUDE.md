@@ -16,6 +16,7 @@ Public repo (MIT): a self-hosted Discord bot for a friends' server (opt-in ping 
 ## Layout
 - `src/pingwin/bot.py` loads the features (`EXTENSIONS`), syncs slash commands and runs housekeeping (failover check-ins, settings reload, update checks). Each feature is a cog in `src/pingwin/cogs/` with its own slash commands.
 - `config.py` (where settings live; `config.toml` + token), `features.py` (the settings schema, shared by loading, validation and the dashboard forms), `configedit.py` (edits `config.toml` keeping comments), `store.py` / `menus.py` / `movies.py` (JSON state in the shared settings folder's `state/`), `persona.py` + `personas/*.toml` (all user-facing wording), `updater.py` (self-update), `pairing.py` (pairing a backup PC through SyncThing).
+- `say.py`: `python -m pingwin.say` posts a one-off message as Pingwin through the running bot (`/api/say`), pings off. It posts in the real server: show the owner the preview and get their yes before using `--send`.
 - `dashboard/`: the local web dashboard (`server.py`, `auth.py`, `access.py`, `editing.py`, `setup_check.py`, `tailscale.py` for publishing it with Tailscale Funnel, `static/`).
 - `scripts/`: the Windows launch, install, autostart and stop scripts (`run_pingwin.cmd` installs the newest release before starting). `scripts/macos/`: the same for a Mac, plus the dashboard app.
 

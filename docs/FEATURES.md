@@ -669,6 +669,26 @@ messages (with what they said). It stays quiet on purpose:
 This needs the **Server Members** intent, and the **Message Content** intent for deleted and edited messages.
 Make the log channel mod-only: it shows message text from across the server.
 
+## Posting a message as Pingwin
+
+For a one-off note that should come from Pingwin instead of from you. Write it in a text file (UTF-8), then on the
+PC that's answering, in the Pingwin folder:
+
+```
+.venv\Scripts\python -m pingwin.say --channel movies --file note.txt
+```
+
+(On a Mac: `.venv/bin/python`.) This posts nothing. It shows the message, the channel, and a code. To post it, run the
+same command with `--send` and that code. The code only fits that text in that channel, so if either changes you
+look at it again first.
+
+- **It never pings anyone.** `@everyone`, `@here`, roles and people show up in the text, but nobody is notified.
+- `--channel` takes a name (an emoji in front can be left out) or an ID. Pingwin must be able to post there.
+- The running Pingwin does the posting, so the command never needs the bot token. A standby PC refuses.
+- Only someone on that PC can use it. Admins who sign in to the dashboard from elsewhere can't.
+- The same message can't go to the same channel twice within 10 minutes.
+- To take a message back, delete it in Discord.
+
 ## Turning on intents
 
 Discord makes bots ask for two kinds of extra access in the Developer Portal. Only turn on what you use.
