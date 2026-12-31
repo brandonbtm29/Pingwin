@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 from .changes import ChangesMixin
 from .common import GENERAL, GOLD, STATE, _movie_label, _same_title, _yr, log, parse_from_date, parse_watch_date
 from .details import DetailsMixin
+from .held import HeldMixin
 from .nights import NightsMixin
 from .notices import NoticesMixin
 from .polls import PollsMixin
@@ -38,6 +39,7 @@ class MovieNight(
     ChangesMixin,
     NoticesMixin,
     NightsMixin,
+    HeldMixin,
     WeeksOffMixin,
     RatingsMixin,
     PollsMixin,
@@ -626,7 +628,7 @@ class MovieNight(
         who = getattr(interaction.user, "display_name", interaction.user.name)
         await interaction.response.send_message(self.add_break(s, weeks, start, reason or "", who), ephemeral=True)
 
-    @app_commands.command(name="unskip", description="End a series' break (movie mods)")
+    @app_commands.command(name="unskip", description="End a series' break, or let a held movie go (movie mods)")
     @app_commands.autocomplete(series=series_autocomplete)
     async def unskip(self, interaction: discord.Interaction, series: str) -> None:
         s = await self._check(interaction, series)
@@ -636,6 +638,11 @@ class MovieNight(
             await interaction.response.send_message("Only movie mods can end a break.", ephemeral=True)
             return
         who = getattr(interaction.user, "display_name", interaction.user.name)
+        today = datetime.now(self.bot.features.tz).date()
+        if self.held_movie(s) is not None and not breaks.upcoming(self.series_breaks(s), today):
+            await interaction.response.defer(ephemeral=True)
+            await interaction.followup.send(await self.release_held(s, who), ephemeral=True)
+            return
         await interaction.response.send_message(self.end_break(s, who), ephemeral=True)
 
     @tasks.loop(seconds=20)
@@ -645,6 +652,10 @@ class MovieNight(
         # Franchise queues first: a part that starts just as the poll for the next franchise closes is
         # logged before that poll's winner is lined up.
         await self.run_queues()
+        try:
+            await self.run_held()  # before the polls, so a held movie's night has its card first
+        except Exception:
+            log.exception("Asking about a held movie failed")
         now = discord.utils.utcnow()
         for s in self.all_series:
             polls = self._data(store.load(STATE), s)["polls"]

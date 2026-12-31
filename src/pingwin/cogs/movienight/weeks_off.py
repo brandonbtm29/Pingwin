@@ -136,6 +136,7 @@ class WeeksOffMixin:
         """After a movie night is logged by hand (the movie pages, a voice card, /movie tonight): it comes off
         the series' watchlist, and if it's the franchise queue's next part, that part is done, so the queue
         moves on instead of announcing it again. `title` is the title as typed, if it differs."""
+        self._held_settled(s, m["title"], m.get("year"))
         state = store.load(STATE)
         data = self._data(state, s)
         when = datetime.fromisoformat(day).replace(hour=20, tzinfo=UTC).isoformat()

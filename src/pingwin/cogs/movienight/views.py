@@ -46,14 +46,17 @@ async def show_decision(interaction: discord.Interaction, msg: str, **edit: Any)
 
 
 class RequestButton(
-    discord.ui.DynamicItem[discord.ui.Button], template=r"pingwin:mvq:(?P<rid>[0-9a-f]+):(?P<act>ok|no)"
+    discord.ui.DynamicItem[discord.ui.Button], template=r"pingwin:mvq:(?P<rid>[0-9a-f]+):(?P<act>ok|no|later)"
 ):
     def __init__(self, rid: str, act: str, label: str | None = None) -> None:
-        ok = act == "ok"
         super().__init__(
             discord.ui.Button(
-                label=label or ("Approve" if ok else "Deny"),
-                style=discord.ButtonStyle.success if ok else discord.ButtonStyle.danger,
+                label=label or {"ok": "Approve", "no": "Deny", "later": "Skipped till next week"}[act],
+                style={
+                    "ok": discord.ButtonStyle.success,
+                    "no": discord.ButtonStyle.danger,
+                    "later": discord.ButtonStyle.secondary,
+                }[act],
                 custom_id=f"pingwin:mvq:{rid}:{act}",
             )
         )
@@ -74,7 +77,8 @@ class RequestButton(
             await interaction.response.send_message("Only movie mods can approve these.", ephemeral=True)
             return
         await interaction.response.defer()
-        await show_decision(interaction, await cog.decide(self.rid, self.act == "ok", interaction.user))
+        msg = await cog.decide(self.rid, self.act == "ok", interaction.user, later=self.act == "later")
+        await show_decision(interaction, msg)
 
 
 class BreakButton(

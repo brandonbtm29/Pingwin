@@ -473,6 +473,8 @@ function scheduleBlock(w) {
   return el("div", { class: "schedule" },
     el("div", {}, el("strong", {}, "📅 Next showing: "), next || "none planned", el("span", { class: "hint" }, ` · every ${sc.showtime}`)),
     sc.breaks.length ? el("ul", { class: "breaks" }, sc.breaks.map((b) => el("li", {}, b.now ? "🏖️ On a break: " : "🗓️ Coming up: ", b.text))) : null,
+    sc.held ? el("div", {}, "🍿 Held over: ", el("strong", {}, sc.held.title), ` for ${fmtDate(sc.held.date)} `,
+      mod ? el("button", { class: "btn small", title: "The next poll won't wait for it", onclick: () => breakOp(w.series, "release") }, "Let it go") : null) : null,
     mod ? el("div", { class: "row-actions" },
       el("span", { class: "hint" }, "Skip"), weeks, el("span", { class: "hint" }, "week(s)"), from, why,
       el("button", { class: "btn small", onclick: () => breakOp(w.series, "add", { weeks: weeks.value, from: from.value.trim(), why: why.value.trim() }) }, "Skip"),
@@ -1206,9 +1208,14 @@ function detectedCard(r, admin) {
           if (!m || !m[1]) return toast("Type the movie's title.", true);
           yes({ title: m[1], year: m[2] || "" });
         } }, "Log it"),
-        el("button", { class: "btn small danger", onclick: () => decide(r.id, false) }, "We skipped it")),
+        el("button", { class: "btn small danger", onclick: () => decide(r.id, false) }, "We skipped it"), holdButton(r)),
       el("label", { class: "check hint" }, rateBox, " Post the Rate it button when it's logged"),
       el("label", { class: "inline hint" }, "Who rates first? ", starter)] : el("div", { class: "hint" }, "Waiting for a movie mod to say which movie it was."));
+}
+// Skipped, and the same movie is up at the next showing (the server says when that's possible).
+function holdButton(r) {
+  return r.can_hold ? el("button", { class: "btn small", title: "Nothing is logged, and this movie is kept for the next showing",
+    onclick: () => decide(r.id, false, { later: true }) }, "Skipped till next week") : null;
 }
 async function decide(id, approve, extra = {}) {
   try { toast((await api("/api/movies/admin", { action: "decide", id, approve, ...extra })).message.replace(/\*\*/g, "")); await load(); } catch (e) { toast(e.message, true); }
@@ -1228,7 +1235,7 @@ function renderNightWarning() {
       el("div", { class: "row-actions" },
         exp ? el("button", { class: "btn small primary", onclick: () => decide(r.id, true, { rate: true }) }, "Post the Rate it button") : null,
         exp ? el("button", { class: "btn small", onclick: () => decide(r.id, true, { rate: false }) }, "Log it, no Rate it") : null,
-        el("button", { class: "btn small danger", onclick: () => decide(r.id, false) }, "We didn't watch it")),
+        el("button", { class: "btn small danger", onclick: () => decide(r.id, false) }, "We didn't watch it"), holdButton(r)),
       el("p", { class: "hint" }, exp
         ? "Both log buttons add it to the history. Watched something else? Pick it under Waiting for a mod, or add it with Add a movie we watched."
         : "Pick the movie under Waiting for a mod, or add it with Add a movie we watched."));

@@ -115,14 +115,19 @@ class ChangesMixin:
         custom: dict[str, Any] | None,
         choice_label: str | None = None,
         rate: bool | None = None,
+        later: bool = False,
     ) -> str:
         d = req["data"]
         who = getattr(mod, "display_name", mod.name)
         if not approve:
+            if later and not self.can_hold(req):
+                return Decision("There's no movie or next showing to move this one to. Use We skipped it.", ok=False)
             req["status"], req["decided_by"] = "denied", who
             movies.save(lib)
             msg = f"⏭️ {who} says {req['series']} on {d['date']} was skipped. Nothing was added."
-            if d.get("expected") and self.series(req["series"]) and is_franchise(self.series(req["series"])):
+            if later:
+                msg += " " + await self.hold_movie(self.series(req["series"]), d["expected"], d["date"])
+            elif d.get("expected") and self.series(req["series"]) and is_franchise(self.series(req["series"])):
                 msg += f" {d['expected']['title']} stays next in the queue."
         else:
             pick = custom
@@ -187,9 +192,11 @@ class ChangesMixin:
         starter: str | None = None,
         choice_label: str | None = None,
         rate: bool | None = None,
+        later: bool = False,
     ) -> str:
         """A movie mod's answer to a waiting card. For a "did it happen?" card, `rate` False logs the night
-        without its Rate it button (None: the usual, a button if Rate it is on)."""
+        without its Rate it button (None: the usual, a button if Rate it is on). `later`, with approve False: the
+        night was skipped and its movie is kept for the next showing."""
         lib = movies.load()
         req = lib["pending"].get(rid)
         if req is not None and req.get("kind") == "detected" and starter is not None:  # from the movie pages
@@ -202,7 +209,7 @@ class ChangesMixin:
         if req is None or req.get("status") != "pending":
             return Decision("This one was already handled.", ok=False)
         if req["kind"] == "detected":
-            return await self._decide_detected(lib, req, approve, mod, choice, custom, choice_label, rate)
+            return await self._decide_detected(lib, req, approve, mod, choice, custom, choice_label, rate, later)
         req["status"] = "approved" if approve else "denied"
         req["decided_by"] = getattr(mod, "display_name", mod.name)
         movies.save(lib)
