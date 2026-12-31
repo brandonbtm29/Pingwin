@@ -141,6 +141,8 @@ def _poll(cur: dict, other: dict) -> dict:
         out["ballots"] = ballots
     if other.get("end_sent"):
         out["end_sent"] = True
+    if other.get("ends_before_hold") and not cur.get("ends_before_hold"):
+        out["ends"] = other.get("ends")  # kept open a week longer there, for a held movie
     return out
 
 
@@ -172,9 +174,15 @@ def _series(m: Merge, name: str, cur: dict, other: dict) -> dict:
             new = [b for b in o or [] if b not in (c or []) and str(b.get("until") or "9999") >= today]
             if new:
                 m.unsure.append(f"{name} has a week off in the other copy that isn't here")
+        elif key == "held":  # a movie kept for the next showing: the later hold, and what became of it
+            out[key] = copy.deepcopy(max(c or {}, o or {}, key=_held_when)) or c
         elif key not in ("nominations", "polls", "auto_poll", "queue", "breaks"):
             m.same_or_unsure(f"{name} {key}", c, o)
     return out
+
+
+def _held_when(h: dict) -> tuple[float, bool]:
+    return _when(h.get("at")), h.get("status") != "waiting"
 
 
 def _nom_when(n: dict) -> float:

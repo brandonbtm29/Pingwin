@@ -181,6 +181,8 @@ class PollsMixin:
                 why = "it was just turned on"
             elif self.skipped(s, last.date()) is not None:
                 why = "that week was off"
+            elif self.held_movie(s) is not None:
+                continue  # the next showing already has its movie: poll after it (or once a mod lets it go)
             elif any(p["status"] == "open" for p in data["polls"]):
                 why = "a poll is already running"
             elif self._pending_night(movies.load(), s, day) is not None:
@@ -211,7 +213,7 @@ class PollsMixin:
             datetime.now(self.bot.features.tz),
             hours,
             self.cfg.poll_hours,
-            self.series_breaks(s),
+            self._poll_skips(s),  # a night with a held movie doesn't need a poll
         )
 
     async def start_poll(
@@ -337,14 +339,9 @@ class PollsMixin:
             want = int(ranks or getattr(self.cfg, "ranked_choices", 3) or 3)
             record["ranks"] = max(2, min(want, rankedvote.MAX_RANKS, len(picks)))
         role = self.bot.role_named(channel.guild, s.role)
-        ts = int(closes.timestamp())
-        note = f"Voting closes <t:{ts}:F> (<t:{ts}:R>)" + (", right when the movie starts. 🍿" if early else ".")
-        if kind == "approval":
-            note = f"Vote for every {'franchise' if is_franchise(s) else 'movie'} you'd be happy to watch. " + note
-        note += await self._info_hint()
         try:
             msg = await channel.send(
-                content=((role.mention + " ") if role else "") + note,
+                content=await self._poll_note(s, record, channel.guild, early),
                 embed=self.poll_embed(s, record),
                 view=poll_view(record),
                 allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False),
@@ -357,6 +354,15 @@ class PollsMixin:
         store.save(STATE, state)
         log.info("%s poll started (%s) with %d movies", s.name, kind, len(picks))
         return msg, ""
+
+    async def _poll_note(self, s, p: dict[str, Any], guild, early: bool = True) -> str:
+        """The text above a poll: the series' role and when voting closes (`early`: as the movie starts)."""
+        role = self.bot.role_named(guild, s.role)
+        ts = int(discord.utils.parse_time(p["ends"]).timestamp())
+        note = f"Voting closes <t:{ts}:F> (<t:{ts}:R>)" + (", right when the movie starts. 🍿" if early else ".")
+        if p.get("kind") == "approval":
+            note = f"Vote for every {'franchise' if is_franchise(s) else 'movie'} you'd be happy to watch. " + note
+        return ((role.mention + " ") if role else "") + note + await self._info_hint()
 
     def poll_embed(self, s, p: dict[str, Any], result: dict[str, Any] | None = None) -> discord.Embed:
         """The poll message: each movie's votes so far (first choices, on a ranked poll), or once closed the final
@@ -670,7 +676,7 @@ class PollsMixin:
         ended early on Sunday is still for Monday's showing), else when the poll closed."""
         closed = discord.utils.parse_time(ends).astimezone(self.bot.features.tz)
         showing = breaks.next_showing(
-            getattr(s, "showtime", "") or "", closed - timedelta(hours=6), self.series_breaks(s)
+            getattr(s, "showtime", "") or "", closed - timedelta(hours=6), self._poll_skips(s)
         )
         return showing or closed
 

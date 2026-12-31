@@ -17,6 +17,10 @@ from pingwin.cogs import movienight
 from pingwin.timeparse import next_weekly
 
 ET = ZoneInfo("America/New_York")
+# Collected now: a test that loads the bot's extensions leaves other copies in sys.modules.
+MODULES = [
+    importlib.import_module(f"{movienight.__name__}.{i.name}") for i in pkgutil.iter_modules(movienight.__path__)
+]
 
 
 @pytest.fixture(autouse=True)
@@ -27,8 +31,7 @@ def data(tmp_path, monkeypatch):
 
 def patch_datetime(monkeypatch, fake) -> None:
     """Swap datetime for `fake` in every movie night module that uses it."""
-    for info in pkgutil.iter_modules(movienight.__path__):
-        mod = importlib.import_module(f"{movienight.__name__}.{info.name}")
+    for mod in MODULES:
         if hasattr(mod, "datetime"):
             monkeypatch.setattr(mod, "datetime", fake)
 

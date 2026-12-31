@@ -4,6 +4,7 @@ requests, role re-checks and who's-here."""
 import asyncio
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -348,6 +349,46 @@ def test_adding_a_night_whose_card_waits_asks_about_rate_it():
         decide = {"action": "decide", "id": "c1", "approve": True, "rate": False}
         r = await client.post("/api/movies/admin", json=decide, headers=OWNER)  # the banner's "Log it, no Rate it"
         assert r.status == 200 and cog.calls[-1] == ("decide", "c1", True, False, None)
+
+    run(scenario, bot)
+
+
+def test_the_movie_pages_can_hold_a_movie_and_let_it_go():
+    cog = FakeCog()
+    s = NS(name="MMM", full_name="", showtime="Mon 8:30pm")
+    cog.all_series = [s]
+    held = {"title": "Rubber"}
+    cog.held_movie = lambda _s: (held, datetime(2026, 11, 9, 20, 30)) if held else None
+    cog.can_hold = lambda r: bool(r["data"].get("expected"))
+
+    async def decide(rid, approve, mod, later=False, **kw):
+        cog.calls.append((rid, approve, later))
+        return "held"
+
+    async def release_held(_s, by):
+        held.clear()
+        return "gone"
+
+    cog.decide, cog.release_held = decide, release_held
+    bot = make_bot(None, cog=cog)
+
+    async def scenario(client, app):
+        lib = movies.load()
+        card = {"kind": "detected", "series": "MMM", "status": "pending"}
+        lib["pending"]["c1"] = {**card, "id": "c1", "data": {"date": "2026-11-01", "expected": {"title": "Rubber"}}}
+        lib["pending"]["c2"] = {**card, "id": "c2", "data": {"date": "2026-10-25"}}
+        movies.save(lib)
+        page = await (await client.get("/api/movies", headers=OWNER)).json()
+        assert {r["id"]: r["can_hold"] for r in page["pending"]} == {"c1": True, "c2": False}
+        (w,) = [w for w in page["watchlists"] if w["series"] == "MMM"]
+        assert w["schedule"]["held"] == {"title": "Rubber", "date": "2026-11-09"}
+        for later in (True, None):  # the new button, and "We skipped it"
+            body = {"action": "decide", "id": "c1", "approve": False, **({"later": True} if later else {})}
+            r = await client.post("/api/movies/admin", json=body, headers=OWNER)
+            assert r.status == 200 and cog.calls[-1] == ("c1", False, bool(later))
+        body = {"action": "break", "series": "MMM", "op": "release"}
+        r = await client.post("/api/movies/admin", json=body, headers=OWNER)
+        assert r.status == 200 and (await r.json())["message"] == "gone" and not held
 
     run(scenario, bot)
 

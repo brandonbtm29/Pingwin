@@ -12,7 +12,7 @@ The watchlists live in state/movienight.json and the library (history, ratings, 
 state/movielib.json (see pingwin.movies).
 
 The code: cog.py is the cog itself (settings, background loops, slash commands); its other methods are in the
-mixins beside it (details, queues, changes, nights, weeks_off, ratings, polls). common.py has the shared helpers
+mixins beside it (details, queues, changes, nights, held, weeks_off, ratings, polls). common.py has the shared helpers
 and views.py the buttons, menus and forms. Everything other code imports is re-exported here.
 """
 
