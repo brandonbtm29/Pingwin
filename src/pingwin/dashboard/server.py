@@ -35,7 +35,7 @@ import aiohttp
 import discord
 from aiohttp import web
 
-from .. import REPO_URL, __version__, invite_url, menus, store, updater
+from .. import REPO_URL, __version__, invite_url, menus, say, store, updater
 from .. import zones as _zones
 from ..config import MENU_MODES, PROJECT_ROOT, ConfigError, MenuConfig, MenuRole, config_path, data_dir, script
 from ..configedit import check_secret, save_dashboard, save_failover, save_roles, save_secrets, secret_changes
@@ -83,6 +83,8 @@ KEY: web.AppKey[str] = web.AppKey("key", str)
 REMOTE: web.AppKey[Any] = web.AppKey("remote", object)
 SESSIONS: web.AppKey[Any] = web.AppKey("sessions", object)
 PRESENCE: web.AppKey[Any] = web.AppKey("presence", object)
+SAID: web.AppKey[Any] = web.AppKey("said", dict)  # codes of messages just posted with /api/say, and when
+SAID_SECONDS = 600  # the same message can't go to the same channel again this soon
 OPEN_PATHS = {"/login", "/auth/login", "/auth/callback", "/movies/login"}
 VIEW_COOKIE = "pingwin_view"  # the shared view-only movie link
 VIEW_PATHS = {"/movies", "/api/movies"}  # all a view-only visitor can open
@@ -2497,6 +2499,50 @@ async def post_action(request: web.Request) -> web.Response:
     raise ApiError(f"Unknown action {action!r}")
 
 
+async def post_say(request: web.Request) -> web.Response:
+    """Post a message somebody wrote, as Pingwin (python -m pingwin.say). Without a code it only shows what would
+    be posted; the code from that is needed to post it. Never pings anyone."""
+    bot = request.app[BOT]
+    if viewer_of(request).kind != "owner":  # not for signed-in admins, even ones with full access
+        raise ApiError("Only this PC's owner can post as Pingwin.", 403)
+    if not bot.is_active:  # only the answering PC posts
+        where = bot.coordinator.leader or "the answering PC"
+        raise ApiError(f"This PC is on standby. Post it from {where}.", 409)
+    guild = _guild(bot)
+    if guild is None:
+        raise ApiError("Pingwin isn't connected to a Discord server right now. Try again in a minute.", 409)
+    payload = await read_json(request)
+    allowed = [c for c in guild.text_channels if (p := c.permissions_for(guild.me)).view_channel and p.send_messages]
+    try:
+        text = say.clean(_text(payload, "text"))
+        channel = say.find_channel(allowed, _str(payload, "channel", 100))
+    except say.SayError as e:
+        raise ApiError(str(e)) from None
+    code = say.code_for(channel.id, text)
+    if "code" not in payload:
+        mentions = list(dict.fromkeys(say.MENTIONS.findall(text)))
+        return web.json_response({"channel": channel.name, "text": text, "mentions": mentions, "code": code})
+    if payload["code"] != code:
+        raise ApiError("That code is for another message or channel. Look at this one first, without --send.", 409)
+    said = request.app[SAID]
+    if time.time() - said.get(code, 0) < SAID_SECONDS:
+        raise ApiError(f"That exact message was just sent to #{channel.name}. Look there before trying again.", 409)
+    said[code] = time.time()  # before sending, so asking twice at once posts once
+    try:
+        message = await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException as e:
+        log.warning("Couldn't post a message in #%s: %s", channel.name, e)
+        if e.status < 500:  # Discord refused it, so it isn't there
+            del said[code]
+            raise ApiError(f"Discord wouldn't post it: {e.text or e.status}", 409) from None
+        raise ApiError("Discord had a problem. Look in the channel before trying again.", 502) from None
+    except (aiohttp.ClientError, OSError, TimeoutError) as e:
+        log.warning("Lost Discord while posting a message in #%s: %s", channel.name, e)
+        raise ApiError("Lost the connection to Discord. Look in the channel before trying again.", 502) from None
+    log.info("Posted a message as Pingwin in #%s, asked for on this PC", channel.name)
+    return web.json_response({"channel": channel.name, "url": message.jump_url})
+
+
 # --------------------------------------------------------------------- app
 def create_app(
     bot: Any, key: str, *, remote: Remote | None = None, sessions: Sessions | None = None
@@ -2508,6 +2554,7 @@ def create_app(
     app[REMOTE] = remote or Remote(port)
     app[SESSIONS] = sessions or Sessions()
     app[PRESENCE] = editing.Presence(_pc(bot))
+    app[SAID] = {}
     app.router.add_get("/", index)
     app.router.add_get("/movies", movies_page)
     app.router.add_get("/movies/login", movies_login)
@@ -2538,6 +2585,7 @@ def create_app(
     app.router.add_post("/api/roles", post_roles)
     app.router.add_post("/api/failover", post_failover)
     app.router.add_post("/api/action", post_action)
+    app.router.add_post("/api/say", post_say)
     app.router.add_post("/api/presence", post_presence)
     app.router.add_get("/api/conflicts", get_conflicts)
     app.router.add_post("/api/conflicts", post_conflicts)

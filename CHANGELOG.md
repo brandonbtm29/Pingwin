@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **Post a message as Pingwin.** `python -m pingwin.say --channel NAME --file note.txt`, on the PC that's answering,
+  shows the message; running it again with the code it gives posts exactly that. It never pings anyone, and signed-in
+  admins can't use it from outside the PC. See *Posting a message as Pingwin* in docs/FEATURES.md.
+
 ## 0.55.0 (2026-12-30)
 - **"Skipped till next week" on the "did movie night happen?" card.** Next to *We skipped it*, in Discord and on the
   movie pages. Nothing joins the history, and the movie is kept for the next showing (past any break). The next
